@@ -29,7 +29,12 @@
 		  #:format-completion-set #:completion-output-symbol-converter
 		  #:longest-compound-prefix #:make-compound-prefix-matcher
 		  #:*echo-area-prefix*
-		  #:keyword-package)))
+		  #:keyword-package)
+    ;; What defslimefun exports below, said here as well, so that this
+    ;; form agrees with the package when the file is loaded a second time.
+    (:export #:glime-completions #:glime-completions-info
+             #:glime-message-documentation #:glime-class-messages
+             #:glime-release)))
 
 (in-package :gendl-swank)
 

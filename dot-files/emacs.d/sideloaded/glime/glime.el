@@ -19,7 +19,8 @@
 ;; - It loads the Lisp half into a Gendl image when SLIME connects to one
 ;;   that does not have it, or has an older one.  The source is sent over
 ;;   the connection, so Emacs and Lisp need not share a file system.
-;;   `glime-load-lisp-side' does it by hand.
+;;   `glime-load-lisp-side' does it by hand.  The Gendl images carry the
+;;   Lisp half compiled, so nothing is sent to one of the same release.
 ;;
 ;; - `glime-completion-at-point' is a completion-at-point function, put
 ;;   first on `slime-completion-at-point-functions'.  Because it answers
@@ -126,10 +127,17 @@ or the Lisp half would not load.")
                       (insert-file-contents glime-lisp-file)
                       (buffer-string))))
         (setf (glime-connection-state) 'loading)
+        ;; The source is loaded form by form.  One compilation unit
+        ;; around the whole of it lets a function defined further down
+        ;; the file count as defined, and what style warnings remain
+        ;; (a redefinition, when this is sent over an older Glime) are
+        ;; not shown: the load says nothing unless something is wrong.
         (slime-rex (connection)
             (`(cl:progn
-                (cl:with-input-from-string (glime-source ,source)
-                  (cl:load glime-source))
+                (cl:handler-bind ((cl:style-warning (cl:function cl:muffle-warning)))
+                  (cl:with-compilation-unit ()
+                    (cl:with-input-from-string (glime-source ,source)
+                      (cl:load glime-source))))
                 cl:t)
              "COMMON-LISP-USER")
           ((:ok _)
