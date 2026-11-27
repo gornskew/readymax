@@ -1,0 +1,473 @@
+#!/usr/bin/env node
+// Copyright © 2026 Gornskew Enterprises
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.  Distributed WITHOUT
+// ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+// weblook -- look at a web page the way a visitor's browser shows it, and
+// say what went wrong: a screenshot at each width asked for, the console's
+// errors and warnings, the requests that failed or were refused, whether
+// the page settled, and -- when the page holds a 3D scene -- whether it
+// drew.  One optional click, with a second picture once the page has
+// settled again.  For an agent checking a page it built.
+//
+// usage: weblook SPEC.json [OUTDIR]       (the report on stdout, PNGs in OUTDIR)
+//        weblook URL [OUTDIR]             (the default spec for URL)
+//
+// The spec (every field but url optional):
+//   { "url": "http://host/path",
+//     "origins": ["http://host"],          what the page may load from; the
+//                                          url's own origin when absent
+//     "viewports": [{"name": "desktop", "width": 1280, "height": 800},
+//                   {"name": "phone", "width": 390, "height": 844, "mobile": true}],
+//     "click": {"selector": "#go", "on": "desktop"},
+//     "settle_ms": 6000, "quiet_ms": 500, "after_click_ms": 600,
+//     "probe3d": true }
+//
+// What it guarantees, wherever it runs (a shared service, or a session's own container):
+// - A FRESH BROWSER for every width: its own profile, no cache, nothing
+//   carried from one look to the next (webshot-cdp.js).
+// - CLOSED UNLESS OPENED: every request the page makes to an origin not
+//   in "origins" is refused in the browser (Fetch interception) and
+//   reported, and every other host name resolves to nothing (so a
+//   WebSocket cannot leave either).  A page under test never reaches past
+//   the address it was loaded from.
+// - Bounded: each width settles for at most settle_ms, a 3D scene is
+//   waited for at most 6 s and sampled for 2 s; the HTTP front
+//   (weblook-server) also bounds a whole look.
+//
+// "Settled" means: the load event fired, no request in flight for
+// quiet_ms (event streams and WebSockets, which never end, not counted),
+// the DOM unchanged for 300 ms, and the demos' busy overlay
+// (#demo-busy-overlay) down.  A page that does not settle is reported as
+// such -- that is a finding, not a hang.
+//
+// Pieces it carries from the rigs it replaces: webshot's real viewport
+// (Emulation.setDeviceMetricsOverride before navigation, --mobile touch),
+// the chess rig's overlay and replaced-element watch (mkblink.js) and its
+// X_ITE wait (x3d-shot.js), and typing-shot.js's console capture.
+
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const cdp = require(fs.existsSync(path.join(__dirname, 'webshot-cdp.js'))
+  ? path.join(__dirname, 'webshot-cdp.js') : '/usr/local/lib/webshot/webshot-cdp.js');
+
+const DEFAULT_VIEWPORTS = [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844, mobile: true },
+];
+const CAP = { console: 30, requests: 20, offOrigin: 20, log: 60 };
+
+// Installed before any of the page's own scripts: counts WebGL triangles
+// per frame, watches frame gaps, the busy overlay and elements replaced,
+// and notes when the DOM last changed.
+const WATCH = `(function () {
+  if (window.__wl) return;
+  var W = window.__wl = { log: [], t0: performance.now(), lastMut: performance.now(),
+    frameTris: 0, lastTris: 0, maxTris: 0, draws: 0, frames: 0, gaps: [], last: 0,
+    watch: false, overlay: 'hidden' };
+  function L (s) { if (W.log.length < ${CAP.log}) W.log.push(Math.round(performance.now() - W.t0) + ' ms: ' + s); }
+  W.L = L;
+  function wrap (proto) {
+    if (!proto) return;
+    [['drawArrays', 2, -1], ['drawElements', 1, -1], ['drawArraysInstanced', 2, 3],
+     ['drawElementsInstanced', 1, 4]].forEach(function (d) {
+      var f = proto[d[0]]; if (!f) return;
+      proto[d[0]] = function () {
+        var mode = arguments[0], count = arguments[d[1]] || 0;
+        var inst = d[2] >= 0 ? (arguments[d[2]] || 1) : 1;
+        var t = mode === 4 ? count / 3 : (mode === 5 || mode === 6) ? Math.max(0, count - 2) : 0;
+        W.frameTris += t * inst; W.draws++;
+        return f.apply(this, arguments);
+      };
+    });
+  }
+  wrap(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
+  wrap(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+  function overlay () {
+    var o = document.getElementById('demo-busy-overlay');
+    var shown = o && getComputedStyle(o).display !== 'none';
+    var st = !shown ? 'hidden' : (o.style.background && o.style.background !== 'transparent' ? 'shaded' : 'up');
+    if (st !== W.overlay) { L('busy overlay ' + (st === 'hidden' ? 'down' : st === 'up' ? 'up (clear, clicks held)' : 'shaded, "Rebuilding..." shown')); W.overlay = st; }
+  }
+  function frame (now) {
+    if (W.frameTris > 0) { W.frames++; W.lastTris = W.frameTris; if (W.frameTris > W.maxTris) W.maxTris = W.frameTris; }
+    W.frameTris = 0;
+    if (W.watch && W.last && now - W.last > 100) W.gaps.push(Math.round(now - W.last));
+    W.last = now;
+    try { overlay(); } catch (e) {}
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  function observe () {
+    new MutationObserver(function (ms) {
+      // a 3D runtime's own churn inside its element (x3dom, X_ITE touch
+      // their nodes every frame) is not the page changing
+      var page = ms.some(function (m) {
+        var el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
+        return !(el && el.closest && el.closest('x3d, x3d-canvas, canvas'));
+      });
+      if (page) W.lastMut = performance.now();
+      if (!W.watch) return;
+      ms.forEach(function (m) {
+        [].forEach.call(m.removedNodes, function (n) {
+          if (n.nodeType !== 1) return;
+          var big = /^(canvas|x3d|x3d-canvas)$/i.test(n.nodeName) || (n.querySelector && n.querySelector('canvas, x3d, x3d-canvas'));
+          if (big || n.id) L('replaced ' + (n.id ? '#' + n.id : n.nodeName.toLowerCase()) + (big ? ' (it holds the 3D canvas)' : ''));
+        });
+      });
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
+  }
+  if (document.documentElement) observe(); else document.addEventListener('readystatechange', observe, { once: true });
+})()`;
+
+// ---- a minimal PNG reader (8-bit RGB or RGBA, not interlaced: what
+// Chrome writes), enough to ask how much of a canvas is black ----------
+function pngPixels(buf) {
+  if (buf.readUInt32BE(0) !== 0x89504e47) return null;
+  let off = 8, width = 0, height = 0, depth = 0, type = 0, interlace = 0;
+  const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off), kind = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (kind === 'IHDR') { width = data.readUInt32BE(0); height = data.readUInt32BE(4); depth = data[8]; type = data[9]; interlace = data[12]; }
+    else if (kind === 'IDAT') idat.push(data);
+    else if (kind === 'IEND') break;
+    off += 12 + len;
+  }
+  if (depth !== 8 || interlace || (type !== 2 && type !== 6)) return null;
+  const bpp = type === 6 ? 4 : 3, stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const out = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, dst = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? out[dst + x - bpp] : 0, b = y ? out[dst - stride + x] : 0;
+      const c = x >= bpp && y ? out[dst - stride + x - bpp] : 0;
+      let v = raw[src + x];
+      if (f === 1) v += a; else if (f === 2) v += b; else if (f === 3) v += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c; }
+      out[dst + x] = v & 255;
+    }
+  }
+  return { width, height, bpp, data: out };
+}
+
+// The share of near-black pixels, and whether the picture is one flat
+// colour, sampling every 4th pixel each way.
+function darkness(png) {
+  const px = pngPixels(png);
+  if (!px) return null;
+  let n = 0, black = 0, first = null, flat = true;
+  for (let y = 0; y < px.height; y += 4) {
+    for (let x = 0; x < px.width; x += 4) {
+      const i = (y * px.width + x) * px.bpp, r = px.data[i], g = px.data[i + 1], b = px.data[i + 2];
+      n++;
+      if (r < 16 && g < 16 && b < 16) black++;
+      const key = (r << 16) | (g << 8) | b;
+      if (first === null) first = key; else if (key !== first) flat = false;
+    }
+  }
+  return n ? { black: Math.round((black / n) * 100) / 100, flat } : null;
+}
+
+const originOf = (u) => { try { return new URL(u).origin; } catch { return null; } };
+const shortUrl = (u) => (u.length > 160 ? u.slice(0, 157) + '...' : u);
+
+// A list that keeps the first CAP distinct entries and counts repeats.
+function capped(cap) {
+  const items = [], index = new Map();
+  return {
+    items,
+    add(key, entry) {
+      if (index.has(key)) { index.get(key).count = (index.get(key).count || 1) + 1; return; }
+      if (items.length >= cap) return;
+      index.set(key, entry); items.push(entry);
+    },
+  };
+}
+
+// Look at SPEC.url at one viewport.  ABORT (an object whose .browser the
+// caller may close) lets the HTTP front stop a look that runs too long.
+async function lookAt(spec, vp, origins, abort) {
+  const hosts = [...new Set(origins.map((o) => new URL(o).hostname))];
+  const extra = [
+    // every other host name resolves to nothing: a WebSocket, which the
+    // Fetch domain does not see, cannot leave either
+    `--host-resolver-rules=MAP * ~NOTFOUND , ${hosts.map((h) => `EXCLUDE ${h}`).join(' , ')}`,
+    '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-dev-shm-usage',
+  ];
+  const b = await cdp.launch({ width: vp.width, height: vp.height, extra, tag: 'weblook' });
+  abort.browser = b;
+  const r = {
+    name: vp.name, width: vp.width, height: vp.height, mobile: !!vp.mobile,
+    title: null, final_url: null, load: null, settled: null, layout: null,
+    console: [], requests: { failed: [], refused_by_server: [], refused_off_origin: [] },
+    scene: null, click: null, shots: [],
+  };
+  const consoleList = capped(CAP.console), failed = capped(CAP.requests);
+  const refused = capped(CAP.requests), offOrigin = capped(CAP.offOrigin);
+  const inflight = new Map(), statusOf = new Map(), urlOf = new Map(), blockedIds = new Set();
+  // requests whose answer began and is still coming: past STREAM_MS a
+  // stream (a Datastar or sluice page holds one open for ever), not a load
+  // -- and a fetch or XHR left unanswered past HOLD_MS is a long poll or a
+  // stream whose server has not spoken yet (gwl's gdlStream), not a load
+  const answered = new Map(), started = new Map(), STREAM_MS = 1000, HOLD_MS = 3000;
+  const loading = () => [...inflight.keys()].filter((id) => {
+    const now = Date.now();
+    if (answered.has(id)) return now - answered.get(id) <= STREAM_MS;
+    const s = started.get(id);
+    return !(s && /^(Fetch|XHR|Other)$/.test(s.type) && now - s.t > HOLD_MS);
+  });
+  let netChanged = Date.now();
+  const allowed = new Set(origins);
+
+  try {
+    // closed unless opened: refuse, in the browser, what leaves the origins
+    b.on('Fetch.requestPaused', (p) => {
+      const url = p.request.url, origin = originOf(url);
+      if (url.startsWith('data:') || url.startsWith('blob:') || (origin && allowed.has(origin))) {
+        b.send('Fetch.continueRequest', { requestId: p.requestId });
+      } else {
+        if (p.networkId) blockedIds.add(p.networkId);
+        offOrigin.add(url, { url: shortUrl(url), type: p.resourceType });
+        b.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'BlockedByClient' });
+      }
+    });
+    b.on('Network.requestWillBeSent', (p) => {
+      if (p.type === 'EventSource' || p.type === 'WebSocket') return;
+      inflight.set(p.requestId, p.request.url); started.set(p.requestId, { t: Date.now(), type: p.type || 'Other' });
+      netChanged = Date.now();
+    });
+    b.on('Network.responseReceived', (p) => {
+      const res = p.response;
+      // an event stream answers once and never finishes: not "in flight"
+      if (/event-stream/.test(res.mimeType || '')) { inflight.delete(p.requestId); netChanged = Date.now(); }
+      else if (inflight.has(p.requestId)) answered.set(p.requestId, Date.now());
+      if (res.status >= 400 && allowed.has(originOf(res.url))) statusOf.set(p.requestId, res);
+    });
+    b.on('Network.loadingFinished', (p) => {
+      inflight.delete(p.requestId); answered.delete(p.requestId); netChanged = Date.now();
+      const res = statusOf.get(p.requestId);
+      if (res) {
+        statusOf.delete(p.requestId);
+        const entry = { url: shortUrl(res.url), status: res.status, text: res.statusText || '' };
+        refused.add(`${res.status} ${res.url}`, entry);
+        // the server's own words, first line
+        b.send('Network.getResponseBody', { requestId: p.requestId }).then((body) => {
+          const text = body.result && !body.result.base64Encoded && body.result.body;
+          if (text) entry.body = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+        });
+      }
+    });
+    b.on('Network.requestWillBeSent', (p) => { urlOf.set(p.requestId, p.request.url); });
+    b.on('Network.loadingFailed', (p) => {
+      inflight.delete(p.requestId); answered.delete(p.requestId); netChanged = Date.now();
+      if (blockedIds.has(p.requestId) || p.errorText === 'net::ERR_BLOCKED_BY_CLIENT' || p.canceled) return;
+      const url = urlOf.get(p.requestId) || '';
+      failed.add(`${p.errorText} ${url}`, { url: shortUrl(url), error: p.errorText, blocked: p.blockedReason || null, type: p.type });
+    });
+    b.on('Runtime.consoleAPICalled', (p) => {
+      if (!/^(error|warning|assert)$/.test(p.type)) return;
+      const text = p.args.map((a) => (a.value !== undefined ? String(a.value) : a.description || '')).join(' ').slice(0, 300);
+      const at = p.stackTrace && p.stackTrace.callFrames[0];
+      consoleList.add(`${p.type} ${text}`, { level: p.type, text, at: at ? `${shortUrl(at.url)}:${at.lineNumber + 1}` : null });
+    });
+    b.on('Runtime.exceptionThrown', (p) => {
+      const d = p.exceptionDetails;
+      const text = ((d.exception && d.exception.description) || d.text || '').split('\n')[0].slice(0, 300);
+      consoleList.add(`exception ${text}`, { level: 'exception', text, at: d.url ? `${shortUrl(d.url)}:${d.lineNumber + 1}` : null });
+    });
+    b.on('Log.entryAdded', (p) => {
+      const e = p.entry;
+      // the network's own entries repeat what the request lists say
+      if (!/^(error|warning)$/.test(e.level) || e.source === 'network') return;
+      consoleList.add(`${e.level} ${e.text}`, { level: e.level, text: e.text.slice(0, 300), source: e.source, at: e.url ? shortUrl(e.url) : null });
+    });
+
+    await b.send('Page.enable');
+    await b.send('Runtime.enable');
+    await b.send('Log.enable');
+    await b.send('Network.enable');
+    await b.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: WATCH });
+    await b.viewport({ width: vp.width, height: vp.height, mobile: !!vp.mobile });
+
+    const t0 = Date.now();
+    const nav = await b.send('Page.navigate', { url: spec.url });
+    const navError = nav.result && nav.result.errorText;
+    let fired = false;
+    for (let t = 0; !navError && t < 15000; t += 100) {
+      if (b.events.includes('Page.loadEventFired')) { fired = true; break; }
+      await cdp.sleep(100);
+    }
+    r.load = { fired, ms: Date.now() - t0, error: navError || null };
+
+    const settle = async (maxMs) => {
+      const s0 = Date.now();
+      let state = null, quietSince = 0;
+      while (Date.now() - s0 < maxMs) {
+        state = await b.evaluate('window.__wl ? JSON.stringify({ m: performance.now() - window.__wl.lastMut, o: window.__wl.overlay }) : null');
+        const st = state ? JSON.parse(state) : { m: 0, o: 'hidden' };
+        const open = loading();
+        if (open.length) quietSince = 0; else if (!quietSince) quietSince = Date.now();
+        if (quietSince && Date.now() - Math.max(quietSince, netChanged) >= (spec.quiet_ms || 500) && st.m >= 300 && st.o === 'hidden') {
+          return { ok: true, ms: Date.now() - s0, streams_open: inflight.size };
+        }
+        await cdp.sleep(100);
+      }
+      const st = state ? JSON.parse(state) : {};
+      return { ok: false, ms: Date.now() - s0, open_requests: loading().slice(0, 5).map((id) => shortUrl(inflight.get(id))),
+               requests_kept_coming: Date.now() - netChanged < (spec.quiet_ms || 500),
+               dom_changing: st.m < 300, overlay: st.o || null };
+    };
+    r.settled = await settle(spec.settle_ms || 6000);
+
+    // against the width ASKED for: a phone page wider than its screen makes
+    // the browser zoom out, and then innerWidth is the page's width, not
+    // the phone's
+    const facts = await b.evaluate(`JSON.stringify((function () {
+      var w = ${vp.width}, d = document.documentElement, wide = [];
+      if (d.scrollWidth > w + 1) {
+        var all = document.body ? document.body.querySelectorAll('*') : [];
+        var name = function (e) { return e.id ? '#' + e.id : e.nodeName.toLowerCase() + (e.className && typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/)[0] : ''); };
+        // the innermost elements reaching past the screen, else the outermost
+        [true, false].forEach(function (leaves) {
+          if (!leaves && wide.length) return;
+          for (var i = 0; i < all.length && wide.length < 3; i++) {
+            var rc = all[i].getBoundingClientRect();
+            if (rc.right > w + 1 && rc.width > 0 && (!leaves || !all[i].querySelector('*'))
+                && !(wide.length && all[i].closest && wide.some(function (x) { return x.el.contains(all[i]); })))
+              wide.push({ el: all[i], text: name(all[i]) + ' to ' + Math.round(rc.right) + ' px' });
+          }
+        });
+        wide = wide.map(function (x) { return x.text; });
+      }
+      var x3c = document.querySelector('x3d-canvas'), x3d = document.querySelector('x3d');
+      var canvases = [].filter.call(document.querySelectorAll('canvas'), function (c) { var r = c.getBoundingClientRect(); return r.width > 40 && r.height > 40; });
+      return { title: document.title, url: location.pathname + location.search,
+               width: w, inner_width: window.innerWidth, scroll_width: d.scrollWidth, height: d.scrollHeight, too_wide: wide,
+               scene: x3c ? 'X_ITE' : x3d ? 'x3dom' : canvases.length ? 'canvas' : null };
+    })())`);
+    const f = facts ? JSON.parse(facts) : {};
+    r.title = f.title || null; r.final_url = f.url || null;
+    r.layout = { page_width: f.scroll_width, viewport_width: f.width, page_height: f.height,
+                 zoomed_out_to: f.inner_width > f.width + 1 ? f.inner_width : undefined,
+                 overflows_x: f.scroll_width > f.width + 1 ? f.scroll_width - f.width : 0, too_wide: f.too_wide || [] };
+
+    // the 3D extras, when a scene is there
+    if (f.scene && spec.probe3d !== false) {
+      const s0 = Date.now();
+      let ready = null;
+      while (Date.now() - s0 < 6000) {
+        ready = await b.evaluate(`JSON.stringify({ frames: window.__wl.frames,
+          xite: (function () { var c = document.querySelector('x3d-canvas'); try { return !!(c && c.browser && c.browser.currentScene && c.browser.currentScene.rootNodes.length); } catch (e) { return false; } })() })`);
+        const rd = JSON.parse(ready);
+        if (rd.frames >= 3 && (f.scene !== 'X_ITE' || rd.xite)) break;
+        await cdp.sleep(150);
+      }
+      const rd = JSON.parse(ready || '{}');
+      await b.evaluate('window.__wl.gaps = []; window.__wl.watch = true; window.__wl.last = 0; 1');
+      await cdp.sleep(2000);
+      const m = JSON.parse(await b.evaluate(`JSON.stringify({ frames: window.__wl.frames, tris: window.__wl.lastTris, max: window.__wl.maxTris,
+        draws: window.__wl.draws, gaps: window.__wl.gaps.slice(0, 20), shapes: document.querySelectorAll('shape').length,
+        rect: (function () { var c = document.querySelector('x3d-canvas') || document.querySelector('x3d canvas, canvas.x3dom-canvas') || [].slice.call(document.querySelectorAll('canvas')).sort(function (a, b) { return b.width * b.height - a.width * a.height; })[0];
+          if (!c) return null; var r = c.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; })() })`));
+      await b.evaluate('window.__wl.watch = false; 1');
+      let dark = null;
+      if (m.rect && m.rect.width > 0 && m.rect.height > 0) {
+        try { dark = darkness(await b.screenshot(m.rect)); } catch { dark = null; }
+      }
+      r.scene = { kind: f.scene, drew: m.frames > 0, waited_ms: Date.now() - s0 - 2000,
+                  x_ite_scene_loaded: f.scene === 'X_ITE' ? !!rd.xite : undefined,
+                  triangles_per_frame: Math.round(m.tris), most_triangles: Math.round(m.max),
+                  shape_elements: m.shapes, frame_gaps_over_100ms: m.gaps,
+                  canvas: m.rect ? `${Math.round(m.rect.width)}x${Math.round(m.rect.height)}` : null,
+                  canvas_black_share: dark ? dark.black : null, canvas_one_colour: dark ? dark.flat : null };
+    }
+
+    r.shots.push({ name: vp.name, png: await b.screenshot() });
+
+    // one optional click, on the viewport it names (the first by default)
+    const click = spec.click && spec.click.selector && (spec.click.on || spec._first) === vp.name ? spec.click : null;
+    if (click) {
+      const where = JSON.parse(await b.evaluate(`JSON.stringify((function () {
+        var el = document.querySelector(${JSON.stringify(click.selector)});
+        if (!el) return { found: false };
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        var r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+        var top = document.elementFromPoint(x, y);
+        var covered = top && top !== el && !el.contains(top) ? (top.id ? '#' + top.id : top.nodeName.toLowerCase()) : null;
+        window.__wl.log = []; window.__wl.t0 = performance.now(); window.__wl.gaps = []; window.__wl.last = 0; window.__wl.watch = true;
+        return { found: true, x: x, y: y, w: r.width, h: r.height, covered: covered,
+                 text: (el.innerText || el.getAttribute('aria-label') || (el.labels && el.labels[0] && el.labels[0].innerText)
+                        || (/^(checkbox|radio)$/.test(el.type) ? '' : el.value) || '').replace(/\\s+/g, ' ').trim().slice(0, 60) };
+      })())`));
+      r.click = { selector: click.selector, found: where.found };
+      if (where.found) {
+        Object.assign(r.click, { text: where.text, covered_by: where.covered, size: `${Math.round(where.w)}x${Math.round(where.h)}` });
+        if (vp.mobile) {
+          await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: where.x, y: where.y }] });
+          await b.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        } else {
+          await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: where.x, y: where.y });
+          await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: where.x, y: where.y, button: 'left', clickCount: 1 });
+          await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: where.x, y: where.y, button: 'left', clickCount: 1 });
+        }
+        await cdp.sleep(spec.after_click_ms || 600);
+        r.click.settled = await settle(spec.settle_ms || 6000);
+        const after = JSON.parse(await b.evaluate('JSON.stringify({ log: window.__wl.log, gaps: window.__wl.gaps.slice(0, 20) })'));
+        await b.evaluate('window.__wl.watch = false; 1');
+        r.click.events = after.log;
+        r.click.frame_gaps_over_100ms = after.gaps;
+        r.shots.push({ name: `${vp.name}-after-click`, png: await b.screenshot() });
+      }
+    }
+  } finally {
+    r.console = consoleList.items;
+    r.requests = { failed: failed.items, refused_by_server: refused.items, refused_off_origin: offOrigin.items };
+    abort.browser = null;
+    await b.close();
+  }
+  return r;
+}
+
+// The whole look: each viewport in a fresh browser of its own.
+async function look(spec, abort = {}) {
+  if (!spec || typeof spec.url !== 'string' || !/^https?:\/\//.test(spec.url)) throw cdp.exitWith(1, 'spec.url must be an http(s) address');
+  const origins = (Array.isArray(spec.origins) && spec.origins.length ? spec.origins : [originOf(spec.url)])
+    .map(originOf).filter(Boolean);
+  const viewports = (Array.isArray(spec.viewports) && spec.viewports.length ? spec.viewports : DEFAULT_VIEWPORTS)
+    .slice(0, 3).map((v, i) => ({ name: String(v.name || `w${v.width}`), width: Math.min(2560, Math.max(240, Number(v.width) || 1280)),
+                                  height: Math.min(2560, Math.max(240, Number(v.height) || 800)), mobile: !!v.mobile, i }));
+  const s = { ...spec, _first: viewports[0].name };
+  const out = { url: spec.url, origins, viewports: [] };
+  for (const vp of viewports) {
+    if (abort.aborted) break;
+    out.viewports.push(await lookAt(s, vp, origins, abort));
+  }
+  return out;
+}
+
+module.exports = { look, DEFAULT_VIEWPORTS };
+
+if (require.main === module) {
+  const [arg, outdir = '/tmp/weblook'] = process.argv.slice(2);
+  if (!arg) { console.error('usage: weblook SPEC.json|URL [OUTDIR]'); process.exit(1); }
+  const spec = /^https?:\/\//.test(arg) ? { url: arg } : JSON.parse(fs.readFileSync(arg, 'utf8'));
+  look(spec).then((report) => {
+    fs.mkdirSync(outdir, { recursive: true });
+    for (const vp of report.viewports) {
+      vp.shots = vp.shots.map((shot) => {
+        const file = path.join(outdir, `${shot.name}.png`);
+        fs.writeFileSync(file, shot.png);
+        return { name: shot.name, file };
+      });
+    }
+    console.log(JSON.stringify(report, null, 1));
+  }).catch((e) => { console.error(`weblook: ${e.message}`); process.exitCode = e.code || 3; });
+}

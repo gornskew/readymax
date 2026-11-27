@@ -362,6 +362,13 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY --chown=emacs-user:emacs-user docker/emacs-repl.sh /home/emacs-user/emacs-repl.sh
 COPY docker/webshot /usr/local/bin/webshot
 COPY docker/webshot-clip /usr/local/bin/webshot-clip
+# weblook: a page looked at as a visitor's browser shows it (screenshots at
+# several widths, console, refused requests, a 3D scene's state), and
+# weblook-server, the same over HTTP for another container's program; all of
+# them share the browser code in webshot-cdp.js.
+COPY docker/weblook /usr/local/bin/weblook
+COPY docker/weblook-server /usr/local/bin/weblook-server
+COPY docker/webshot-cdp.js /usr/local/lib/webshot/webshot-cdp.js
 COPY docker/skewed-install /usr/local/bin/skewed-install
 # The Lisply corpus indexer (lisply-mcp CORPUS.md): the reference tool
 # rides in with lisply-mcp; this puts it on the path so a project's CI
@@ -373,10 +380,11 @@ COPY docker/lisply-index /usr/local/bin/lisply-index
 # clone's copy (gendl pipeline 15989).
 COPY --from=builder /home/emacs-user/lisply-mcp/scripts/lisply-index.js /usr/local/lib/lisply/lisply-index.js
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/webshot \
-      /usr/local/bin/webshot-clip /usr/local/bin/skewed-install \
-      /usr/local/bin/lisply-index \
+      /usr/local/bin/webshot-clip /usr/local/bin/weblook /usr/local/bin/weblook-server \
+      /usr/local/bin/skewed-install /usr/local/bin/lisply-index \
       /home/emacs-user/emacs-repl.sh \
-    && chmod 0755 /usr/local/lib/lisply && chmod 0644 /usr/local/lib/lisply/lisply-index.js
+    && chmod 0755 /usr/local/lib/lisply /usr/local/lib/webshot \
+    && chmod 0644 /usr/local/lib/lisply/lisply-index.js /usr/local/lib/webshot/webshot-cdp.js
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 

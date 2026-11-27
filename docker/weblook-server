@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+// Copyright © 2026 Gornskew Enterprises
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.  Distributed WITHOUT
+// ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+// weblook-server -- weblook over HTTP, so a program in another container (a
+// lab whose agent builds web pages) can have a page looked at without a
+// browser of its own.
+//
+//   POST /look   a weblook spec as JSON  ->  the report as JSON, each
+//                picture as base64 PNG ("png")
+//   GET  /health                         ->  {"ok": true, "busy": N, "queued": M}
+//
+// Environment:
+//   WEBLOOK_PORT         where it listens (7090)
+//   WEBLOOK_ORIGINS      comma-separated origins a spec's url may name, e.g.
+//                        "http://proxy"; REQUIRED -- the server
+//                        looks at nothing else, so a caller cannot point the
+//                        browser at an address of its own network
+//   WEBLOOK_CONCURRENCY  looks at once (2); the rest wait their turn
+//   WEBLOOK_SECONDS      the most one look may take, queueing apart (45)
+//   WEBLOOK_TOKEN_FILE   optional: a file whose contents a caller must send
+//                        as X-Weblook-Token
+//
+// A request from a browser (one carrying an Origin header) is refused: the
+// page under test is somebody's code, and it must not be able to ask for a
+// look of its own.  What a look itself guarantees -- a fresh browser per
+// width, requests off the allowed origins refused -- is weblook's.
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { look } = require(fs.existsSync(path.join(__dirname, 'weblook'))
+  ? path.join(__dirname, 'weblook') : '/usr/local/bin/weblook');
+
+const port = Number(process.env.WEBLOOK_PORT || 7090);
+const origins = (process.env.WEBLOOK_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const concurrency = Math.max(1, Number(process.env.WEBLOOK_CONCURRENCY || 2));
+const seconds = Math.max(5, Number(process.env.WEBLOOK_SECONDS || 45));
+const token = process.env.WEBLOOK_TOKEN_FILE
+  ? fs.readFileSync(process.env.WEBLOOK_TOKEN_FILE, 'utf8').trim() : null;
+const MAX_BODY = 64 * 1024;
+
+if (!origins.length) {
+  console.error('weblook-server: WEBLOOK_ORIGINS names no origin; refusing to start');
+  process.exit(1);
+}
+
+let busy = 0;
+const queue = [];
+const turn = () => new Promise((resolve) => {
+  if (busy < concurrency) { busy++; resolve(); } else queue.push(resolve);
+});
+const done = () => { const next = queue.shift(); if (next) next(); else busy--; };
+
+const answer = (res, status, body) => {
+  const text = JSON.stringify(body);
+  res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+  res.end(text);
+};
+
+async function handleLook(req, res) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) return answer(res, 413, { error: 'spec too large' });
+    chunks.push(chunk);
+  }
+  let spec;
+  try { spec = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { return answer(res, 400, { error: 'the body is not JSON' }); }
+  let urlOrigin;
+  try { urlOrigin = new URL(spec.url).origin; } catch { return answer(res, 400, { error: 'spec.url is not an address' }); }
+  if (!origins.includes(urlOrigin)) return answer(res, 403, { error: `this server looks only at ${origins.join(', ')}` });
+  // the page may load from the allowed origins only, whatever it asks
+  const wanted = Array.isArray(spec.origins) ? spec.origins : [urlOrigin];
+  spec.origins = wanted.filter((o) => origins.includes(o));
+  if (!spec.origins.includes(urlOrigin)) spec.origins.push(urlOrigin);
+
+  const queuedAt = Date.now();
+  await turn();
+  const abort = { aborted: false, browser: null };
+  const timer = setTimeout(() => {
+    abort.aborted = true;
+    if (abort.browser) abort.browser.close();
+  }, seconds * 1000);
+  try {
+    const report = await look(spec, abort);
+    for (const vp of report.viewports) {
+      vp.shots = vp.shots.map((s) => ({ name: s.name, width: vp.width, height: vp.height, png: s.png.toString('base64') }));
+    }
+    report.queued_ms = Date.now() - queuedAt;
+    answer(res, 200, abort.aborted ? { ...report, error: `stopped after ${seconds} s` } : report);
+  } catch (e) {
+    answer(res, abort.aborted ? 504 : 500, { error: abort.aborted ? `stopped after ${seconds} s` : e.message });
+  } finally {
+    clearTimeout(timer);
+    done();
+  }
+}
+
+http.createServer((req, res) => {
+  if (req.headers.origin) return answer(res, 403, { error: 'not from a browser' });
+  if (req.method === 'GET' && req.url === '/health') return answer(res, 200, { ok: true, busy, queued: queue.length });
+  if (token && req.headers['x-weblook-token'] !== token) return answer(res, 403, { error: 'no token' });
+  if (req.method === 'POST' && req.url === '/look') {
+    return handleLook(req, res).catch((e) => answer(res, 500, { error: e.message }));
+  }
+  answer(res, 404, { error: 'POST /look or GET /health' });
+}).listen(port, () => {
+  console.log(`weblook-server on ${port}, looking at ${origins.join(', ')}, ${concurrency} at once, ${seconds} s each`);
+});

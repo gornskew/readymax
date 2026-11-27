@@ -337,6 +337,37 @@ webshot-clip URL SELECTOR [out.png] [WxH] [pad] [--mobile] [--settle=MS] [--scal
   events and asserting the resulting geometry (`/projects/tmp/split-drag-test.js`
   is the start of it), to prove a page responds rather than only renders.
 
+## weblook: a page checked the way a visitor's browser shows it
+
+`weblook` (source `docker/weblook`) is webshot grown into a check, for an
+agent judging a page it built: a screenshot at desktop and phone widths
+(real viewports, as webshot's), the console's errors and warnings, the
+requests that failed, were refused by the server, or left the page's own
+origin, whether the page settled (no request loading, the DOM quiet, the
+demos' busy overlay down), a page wider than its screen, one optional
+click with a second shot, and -- when a 3D scene is present (x3dom or
+X_ITE) -- whether it drew, its triangles a frame and how much of its
+canvas is black.
+
+```bash
+weblook http://host/page /projects/tmp-shots/look        # the JSON report on stdout, PNGs in the dir
+weblook spec.json /projects/tmp-shots/look               # {"url":..., "viewports":[...], "click":{"selector":"#go"}}
+```
+
+- Every width gets a fresh browser, and every request to an origin not in
+  the spec's `origins` (the url's own by default) is refused in the
+  browser and listed; other host names resolve to nothing, so a WebSocket
+  cannot leave either.  The page under test never reaches past its own
+  address.
+- `weblook-server` is the same over HTTP (`POST /look` a spec, `GET
+  /health`) for a program in another container: `WEBLOOK_ORIGINS` names
+  what it may look at and nothing else.  `READYMAX_ROLE=glass` runs this
+  image as that service alone, without Emacs; `WEBLOOK_PORT` starts it
+  beside the daemon instead.
+- webshot, webshot-clip and weblook share their browser code in
+  `docker/webshot-cdp.js`; a new page tool is a thin caller of it, not a
+  fresh copy of the launch code.
+
 ## Long-running dev processes
 
 Watchers (the tailwind CSS watcher, for one) run as asynchronous Emacs
