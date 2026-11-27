@@ -351,10 +351,15 @@ async function lookAt(spec, vp, origins, abort) {
       var canvases = [].filter.call(document.querySelectorAll('canvas'), function (c) { var r = c.getBoundingClientRect(); return r.width > 40 && r.height > 40; });
       return { title: document.title, url: location.pathname + location.search,
                width: w, inner_width: window.innerWidth, scroll_width: d.scrollWidth, height: d.scrollHeight, too_wide: wide,
+               // images that finished and drew nothing: a broken source
+               images: document.images.length,
+               broken_images: [].filter.call(document.images, function (i) { return i.complete && i.naturalWidth === 0; })
+                 .slice(0, 8).map(function (i) { var s = i.getAttribute('src') || ''; return s.length > 120 ? s.slice(0, 117) + '...' : s; }),
                scene: x3c ? 'X_ITE' : x3d ? 'x3dom' : canvases.length ? 'canvas' : null };
     })())`);
     const f = facts ? JSON.parse(facts) : {};
     r.title = f.title || null; r.final_url = f.url || null;
+    r.images = { count: f.images || 0, broken: f.broken_images || [] };
     r.layout = { page_width: f.scroll_width, viewport_width: f.width, page_height: f.height,
                  zoomed_out_to: f.inner_width > f.width + 1 ? f.inner_width : undefined,
                  overflows_x: f.scroll_width > f.width + 1 ? f.scroll_width - f.width : 0, too_wide: f.too_wide || [] };
