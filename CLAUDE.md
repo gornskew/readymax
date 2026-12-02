@@ -398,7 +398,9 @@ the trick is selecting THEIR frame, not the daemon's initial one:
     (org-mode)                          ; org outlines fold nicely
     (insert "..."))
   (with-selected-frame
-      (seq-find (lambda (f) (frame-parameter f 'client)) (frame-list))
+      (seq-find (lambda (f) (and (frame-parameter f 'client)
+                                 (not (frame-parameter f 'skewed-stream))))
+                (frame-list))
     (switch-to-buffer buf)
     (goto-char (point-min))))
 ```
@@ -410,3 +412,8 @@ the trick is selecting THEIR frame, not the daemon's initial one:
 - With several client frames, prefer the one whose `tty` matches where
   the user says they are, or tell them the buffer name.
 - Give buffers stable, greppable names (`*canon rebuild: ...*`).
+- **Never raise a buffer in a stream frame.**  A frame with the
+  `skewed-stream` parameter is being broadcast live
+  (`etc/skewed-stream.el`); skip it, as the form above does.  Its guard
+  would swap a private buffer out, but a draft meant for the user is
+  not the audience's either.

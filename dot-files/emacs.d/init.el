@@ -255,6 +255,13 @@
     :ensure nil
     :defer nil
     :load-path ,(lambda () (get-config-path "etc")))
+   ;; Opt-in per frame: keeps private buffers out of a frame being
+   ;; streamed.  Loading it changes nothing until a frame asks.
+   (skewed-stream
+    :ensure nil
+    :defer t
+    :load-path ,(lambda () (get-config-path "etc"))
+    :commands (skewed-stream-frame skewed-stream-frame-off))
    (skewed-install-config
     :ensure nil
     :defer t
