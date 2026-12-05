@@ -164,7 +164,7 @@ USER emacs-user
 
 RUN set -euxo pipefail; \
     if [ ! -d "lisply-mcp" ]; then \
-      git clone --depth 1 --branch "${GIT_BRANCH}" https://github.com/gornskew/lisply-mcp.git || \
+      git clone --depth 1 --branch "${GIT_BRANCH}" https://github.com/genworks/lisply-mcp.git || \
       { echo "Error: Failed to clone lisply-mcp on branch ${GIT_BRANCH}. Does the branch exist in the remote repo?"; exit 1; }; \
     fi; \
     cd lisply-mcp/scripts; \

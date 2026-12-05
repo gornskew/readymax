@@ -70,7 +70,7 @@ To seal it again later, delete those two lines from `~/.emacs-local`
 ## Posting an Officer
 
 The steps above open the Captain's side. The Officer — the
-[Cyborg Whisperer](https://github.com/gornskew/cyborg-whisperer)
+[Lisply-MCP](https://github.com/genworks/lisply-mcp)
 middleware that an MCP client actually launches — is a **separate
 scroll chest**. The room's castings carry him aboard already; in the
 suit you keep your own copy, checked out to the **branch matching
@@ -78,10 +78,9 @@ your Readymax checkout** (the casting does exactly this, cloning by
 branch). Mismatched branches can mean mismatched dialect or flags, so
 keep them aligned.
 
-`./setup --with-mcp` does this for you: it clones the Cyborg Whisperer
+`./setup --with-mcp` does this for you: it clones Lisply-MCP
 next to your Readymax clone (into a sibling directory named
-`lisply-mcp`, the middleware's elder name, which its own defaults
-still answer to), checks out the branch matching your current
+`lisply-mcp`), checks out the branch matching your current
 Readymax branch (falling back to `master` when that branch does not
 exist upstream), and runs `npm ci --omit=dev`.
 
@@ -91,8 +90,8 @@ By hand:
 # from the directory that contains your readymax checkout
 branch="$(git -C readymax rev-parse --abbrev-ref HEAD)"   # e.g. devo
 git clone --depth 1 --branch "$branch" \
-  https://github.com/gornskew/cyborg-whisperer.git lisply-mcp \
-  || git clone --depth 1 --branch master https://github.com/gornskew/cyborg-whisperer.git lisply-mcp
+  https://github.com/genworks/lisply-mcp.git lisply-mcp \
+  || git clone --depth 1 --branch master https://github.com/genworks/lisply-mcp.git lisply-mcp
 cd lisply-mcp/scripts && npm ci --omit=dev
 ```
 

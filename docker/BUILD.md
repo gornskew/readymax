@@ -41,7 +41,7 @@ of `docker/Dockerfile`).  Measurements behind the layering:
 
 ### Base (included in all variants)
 - **The Captain's configuration**: the full Readymax scrolls
-- **The Protocol Officer** (cyborg-whisperer): the MCP middleware through which cyborgs call on the Captain
+- **The Protocol Officer** (lisply-mcp): the MCP middleware through which cyborgs call on the Captain
 - **vterm**: Terminal emulator in Emacs
 - **ttyd**: Web-based terminal
 - **Node.js**: the Officer stands on it

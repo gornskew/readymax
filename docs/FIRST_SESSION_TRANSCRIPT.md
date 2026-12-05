@@ -175,7 +175,7 @@ list.
 - Two residents of different species (the Captain in Emacs Lisp, the
   First Officer in Gendl's Common Lisp) were worked through the same
   small set of tools (`lisp_eval` / `http_request` / `ping_lisp`),
-  granted by the same [Protocol Officer](https://github.com/gornskew/cyborg-whisperer).
+  granted by the same [Protocol Officer](https://github.com/genworks/lisply-mcp).
 - Everything happened aboard the ship `./basilisk up` raised; the
   dock was never touched.
 

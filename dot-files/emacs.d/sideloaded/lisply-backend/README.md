@@ -6,7 +6,7 @@ the room) answers callers who speak the Lisply dialect. Open the
 hatch and any caller may hand the Captain an incantation in his own
 rune arrangement (Emacs Lisp), have it worked, and read back what
 came of it. The **Protocol Officer** (the
-[Cyborg Whisperer](https://github.com/gornskew/cyborg-whisperer)
+[Lisply-MCP](https://github.com/genworks/lisply-mcp)
 middleware) stands at this hatch and speaks MCP — the
 Muster-and-Conduct Protocol, in which he musters each arriving cyborg
 and conducts it to the crew member it came to see — on the far side;
@@ -18,7 +18,7 @@ resident who answers the same dialect — the First Officer and the
 Ship's Engineer in the Gendl rooms do — gets the same Officer and the
 same reception. What a compliant hatch must answer is written in the
 Officer's own scroll,
-[BACKEND-REQS.md](https://github.com/gornskew/cyborg-whisperer/blob/devo/BACKEND-REQS.md).
+[BACKEND-REQS.md](https://github.com/genworks/lisply-mcp/blob/devo/BACKEND-REQS.md).
 
 ## What the hatch answers
 
@@ -97,7 +97,7 @@ Lisp restarts a Gendl room can offer — so an error is the whole story.
   Officer is not in the pod; point one at the dock's hatch:
 
   ```bash
-  node /path/to/cyborg-whisperer/scripts/mcp-wrapper.js \
+  node /path/to/lisply-mcp/scripts/mcp-wrapper.js \
     --server-name readymax --backend-host 127.0.0.1 --http-host-port 7081
   ```
 

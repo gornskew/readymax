@@ -138,7 +138,7 @@ lisply-backend endpoints — stays **sealed by default** until you open
 it (`./setup --with-mcp` or, from inside Emacs,
 `M-x lisply-enable-host-server`). Two things vary with a suited
 Captain: whether the hatch is open, and whether a Protocol Officer is
-within reach (he needs a Cyborg Whisperer post to stand). An open hatch
+within reach (he needs a Lisply-MCP post to stand). An open hatch
 with no officer is not a closed one — cyborgs who know the way can
 sneak in and reach the Captain unannounced, no interview, no
 education packet; it has been seen done. An officer with no open
@@ -199,7 +199,7 @@ Readymax ones.
 ### The Protocol Officer's Desk — the MCP configuration surface
 
 The Protocol Officer is working gear, not decoration: his service
-record is public ([Cyborg Whisperer](https://github.com/gornskew/cyborg-whisperer)),
+record is public ([Lisply-MCP](https://github.com/genworks/lisply-mcp)),
 he stands between arriving cyborgs and the Captain, and you should
 know what crosses his desk.
 
@@ -226,7 +226,7 @@ each working his own rune arrangement.
 generates the client registries (`mcp/claude_desktop_config.json`
 for Claude Desktop, and the matching form for each translator
 aboard). In the lifepod he stands watch just as he does aboard. In
-the space suit he stands only where a Cyborg Whisperer post is within
+the space suit he stands only where a Lisply-MCP post is within
 reach — and either way, know that the officer is the reception, not
 the lock. The lock is the **hatch**: the lisply endpoints
 themselves, which a cyborg fluent in the backend dialect can call
@@ -282,7 +282,7 @@ so the Gendl searched is the Gendl actually flying, not the one this
 image was cast against. The contract every project follows to provide
 its corpus, and the reference indexer (`lisply-index`, on the path in
 every Readymax image), live with the protocol that promises the tool:
-[Cyborg Whisperer `CORPUS.md`](https://github.com/gornskew/cyborg-whisperer/blob/devo/CORPUS.md).
+[Lisply-MCP `CORPUS.md`](https://github.com/genworks/lisply-mcp/blob/devo/CORPUS.md).
 
 What the baked index holds is public by construction: the sources are
 listed in
