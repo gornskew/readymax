@@ -428,7 +428,7 @@ contract CORPUS.md states.  Skipped where node or the script is absent."
          (script (cl-find-if #'file-exists-p
                              (delq nil (list (getenv "LISPLY_INDEX_JS")
                                              "/home/emacs-user/lisply-mcp/scripts/lisply-index.js"
-                                             "/projects/gs/lisply-mcp/scripts/lisply-index.js")))))
+                                             "/projects/gw/lisply-mcp/scripts/lisply-index.js")))))
     (unless (and node script) (ert-skip "no node or no reference indexer"))
     (let* ((root (make-temp-file "lisply-search-fixture" t))
            (out (expand-file-name "out/fixture.sexp" root)))
@@ -742,7 +742,7 @@ indexer is absent."
          (script (cl-find-if #'file-exists-p
                              (delq nil (list (getenv "LISPLY_INDEX_JS")
                                              "/home/emacs-user/lisply-mcp/scripts/lisply-index.js"
-                                             "/projects/gs/lisply-mcp/scripts/lisply-index.js")))))
+                                             "/projects/gw/lisply-mcp/scripts/lisply-index.js")))))
     (unless (and node script) (ert-skip "no node or no reference indexer"))
     (with-temp-buffer
       (unless (zerop (call-process node nil t nil "-e" "process.exit(typeof require(process.argv[1]).contentDigest === 'function' ? 0 : 1)" script))
