@@ -316,7 +316,7 @@ gear — every piece of it real and reachable:
   Translators below.
 
 - **Scrivener 'bots**: most ready rooms come with a bevvy of them —
-  tireless copyists who hold the room's open scrolls (`C-x b` walks
+  tireless copyists who hold the room's open scrolls (`C-x C-b` lists
   the shelf), keep the day-board fresh, take dictation from Captain
   and visitors alike, and mind long-running work in the background
   without wedging the room. Whenever anything aboard reads or

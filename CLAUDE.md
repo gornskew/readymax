@@ -408,7 +408,7 @@ the trick is selecting THEIR frame, not the daemon's initial one:
 - The daemon's own frame has `client` nil; an attached emacsclient
   frame has `client` set and a `tty` parameter.  If no client frame
   exists, create the buffer and say so -- the user can `C-x b` to it
-  after attaching.
+  after attaching (`C-x C-b` lists the open buffers).
 - With several client frames, prefer the one whose `tty` matches where
   the user says they are, or tell them the buffer name.
 - Give buffers stable, greppable names (`*canon rebuild: ...*`).
