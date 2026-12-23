@@ -259,12 +259,13 @@ RUN --mount=type=secret,id=corpus_netrc,target=/home/emacs-user/.netrc,uid=1000,
      ln -sfn /home/emacs-user/skewed-emacs /projects/readymax; \
      cd /home/emacs-user/skewed-emacs; \
      GIT_TERMINAL_PROMPT=0 LISPLY_INDEX_STRICT="${LISPLY_INDEX_STRICT}" emacs --batch \
-       --eval "(add-to-list 'load-path \"/home/emacs-user/skewed-emacs/dot-files/emacs.d/sideloaded/lisply-backend/source\")" \
-       --eval "(setq lisply-search-services-path \"/home/emacs-user/skewed-emacs/dot-files/emacs.d/sideloaded/lisply-backend/lisply-search-config.sexp\")" \
-       --eval "(setq lisply-search-index-path \"~/.emacs.d/sideloaded/lisply-backend/lisply-search-index.sexp\")" \
+       --eval "(add-to-list 'load-path \"/home/emacs-user/skewed-emacs/dot-files/emacs.d/sideloaded/lisply-backend\")" \
+       --eval "(setq lisply-search-services-path \"/home/emacs-user/skewed-emacs/dot-files/emacs.d/etc/lisply/lisply-search-config.sexp\")" \
+       --eval "(setq lisply-search-index-path \"~/.emacs.d/etc/lisply/lisply-search-index.sexp\")" \
+       --eval "(setq lisply-search-source-directory \"/projects\")" \
        -l lisply-search.el \
        --eval "(lisply-search-build-index-with-clone \"${GIT_BRANCH}\" nil :public)"; \
-     test -s ~/.emacs.d/sideloaded/lisply-backend/lisply-search-index.sexp \
+     test -s ~/.emacs.d/etc/lisply/lisply-search-index.sexp \
        || { echo "ERROR: the lisply_search index was not written" >&2; exit 1; }; \
    fi
 

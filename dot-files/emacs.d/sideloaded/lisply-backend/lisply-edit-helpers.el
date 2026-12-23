@@ -161,7 +161,7 @@ beginning with a colon (e.g. \":landing-page\"), and VALUE-TEXT is
 the Lisp text to insert as the value (e.g. \"self\" or
 \"(the parent)\").
 
-This relies on finding the literal substring \":type 'CHILD-NAME)\";
+This relies on finding the literal substring \":type \='CHILD-NAME)\";
 if the spec is shaped differently it returns nil.
 
 Returns t on success, nil if the spec was not found."

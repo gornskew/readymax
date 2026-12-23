@@ -1,11 +1,12 @@
-;;; lisply-search.el --- lisply_search: corpus search for GDL/Gendl and the console -*- lexical-binding: t; -*-
+;;; lisply-search.el --- Search indexed source and documentation  -*- lexical-binding: t; -*-
 
 ;; Copyright © 2026 Genworks
 ;; SPDX-License-Identifier: AGPL-3.0-or-later
 
 ;;; Commentary:
 ;;
-;; Plist-native search system for GDL/Gendl documentation and source code.
+;; Plist-native search system for documentation and source code: the
+;; lisply_search tool.  It was written for Gendl and knows its forms.
 ;; Build-time index generation and runtime search in a single file.
 ;;
 ;; Index format uses keyword keys throughout for idiomatic Elisp:
@@ -71,40 +72,43 @@
 ;;;; ============================================================
 
 (defgroup lisply-search nil
-  "lisply_search: corpus search for GDL/Gendl and the console."
+  "lisply_search: search of indexed source and documentation."
   :group 'tools)
 
 (defcustom lisply-search-services-path
-  (expand-file-name "sideloaded/lisply-backend/lisply-search-config.sexp"
-                    (file-truename user-emacs-directory))
-  "Path to the file carrying the `:lisply-search-config' plist.
+  (locate-user-emacs-file "lisply/lisply-search-config.sexp")
+  "Path to the file carrying the `:lisply-search-config' plist: what to
+index, needed only to build an index.  README.md shows a small one.
 
-Until 2026-08-15 this pointed at the stack's services.sexp, because that
-was the only single-source-of-truth file around.  The search corpus
-config never belonged there -- nothing in the stack generator ever read
-it, and the only consumer has always been this file -- so when the stack
-machinery moved out to the Basilisk repo it went to a config file that
-ships beside lisply-search.el.
-
-The variable name is kept for compatibility with callers that set it
-explicitly."
+The variable's name is kept for callers that set it; it once held more
+than the search configuration."
   :type 'string
   :group 'lisply-search)
 
 (defcustom lisply-search-index-path
-  (expand-file-name "~/.emacs.d/sideloaded/lisply-backend/lisply-search-index.sexp")
-  "Path to the console's own baked index file."
+  (locate-user-emacs-file "lisply/lisply-search-index.sexp")
+  "Path to this Emacs's own index file, which `lisply-search-build-index'
+writes."
   :type 'string
   :group 'lisply-search)
 
+(defcustom lisply-search-source-directory nil
+  "The directory a relative :root in the search configuration is under.
+Nil means the directory of `lisply-search-services-path'."
+  :type '(choice (const :tag "Beside the configuration" nil) directory)
+  :group 'lisply-search)
+
+(defvar lisply-search-corpus-description nil
+  "What the index holds, in a phrase for the lisply_search tool's
+description, or nil.  Set it before lisply-backend.el is loaded.")
+
 (defcustom lisply-search-corpora-directory
   (or (getenv "LISPLY_SEARCH_CORPORA") "/lisply/corpora")
-  "Directory of corpus files the deployment puts in front of the console.
-Every *.sexp there is a Lisply corpus (lisply-mcp CORPUS.md): what the
-yard copied out of the species images aboard, and what it built from
-mounted source.  They are loaded beside the baked index, and a corpus
-here REPLACES a same-named source in the baked index -- the Gendl
-aboard outranks the Gendl the console was built with.  Set from
+  "Directory of corpus files put there for this Emacs to search.
+Every *.sexp there is a Lisply corpus (lisply-mcp CORPUS.md).  They are
+loaded beside this Emacs's own index, and a corpus here REPLACES a
+same-named source in that index: the corpus of the library actually
+running outranks an older copy.  Set from
 LISPLY_SEARCH_CORPORA; a missing directory means no extra corpora.
 Embeddings companions for those corpora live in its `embeddings'
 subdirectory (lisply-mcp CORPUS.md, section 7)."
@@ -290,7 +294,7 @@ the build's default branch for that clone).
 
 A source's :distribution, :public (the default) or :internal, says
 whether it may be baked into a distributed image.  An :internal source
-exists for a console working from a /projects mount and is never
+exists for an Emacs that has the sources mounted and is never
 indexed for a :public build (2026-09-14: the training material is
 public, the rest of the private apps repository is not, and an index
 inside a Docker Hub image must never carry the latter)."
@@ -303,12 +307,13 @@ inside a Docker Hub image must never carry the latter)."
             (cl-destructuring-bind (&key root repo repo-root repo-url sparse branch subdirs
                                          &allow-other-keys)
                 entry
-              (let* (;; Expand relative paths from /projects
+              (let* ((base (or lisply-search-source-directory
+                               (file-name-directory lisply-search-services-path)))
                      (abs-root (if (and root (not (file-name-absolute-p root)))
-                                   (expand-file-name root "/projects")
+                                   (expand-file-name root base)
                                  root))
                      (abs-repo-root (if (and repo-root (not (file-name-absolute-p repo-root)))
-                                        (expand-file-name repo-root "/projects")
+                                        (expand-file-name repo-root base)
                                       (or repo-root abs-root)))
                      (subdirs (lisply-search--to-list subdirs))
                      (root-in-repo (and abs-root abs-repo-root
@@ -636,7 +641,7 @@ logged and yields nothing."
 (defun lisply-search-build-index (&optional distribution)
   "Build search index from the lisply-search-config.sexp sources.
 DISTRIBUTION is :all (the default here: every source present on the
-host is indexed, for a console working from a /projects mount) or
+host is indexed, for an Emacs that has the sources mounted) or
 :public (only sources marked for distribution, for an image)."
   (interactive)
   (let* ((config (lisply-search--read-config))
@@ -675,7 +680,7 @@ host is indexed, for a console working from a /projects mount) or
 
 
 ;;;; ============================================================
-;;;; Clone Support (for Docker builds with empty /projects/)
+;;;; Clone Support (for image builds, where no source is present yet)
 ;;;; ============================================================
 
 (defun lisply-search--git (dir &rest args)
@@ -762,8 +767,7 @@ present."
 (defun lisply-search-build-index-with-clone (&optional branch strict distribution)
   "Clone corpora as needed, then build the index from every source present.
 BRANCH is the default git branch for clones (master); an entry's own
-:branch wins.  In Docker builds /projects/ is empty and the repos are
-cloned fresh; in dev the existing repos are used as-is.
+:branch wins.  A repository already present is used as it is.
 
 DISTRIBUTION is :public (the default, and what an image build must
 use: sources marked :internal are neither cloned nor indexed) or :all
@@ -773,7 +777,7 @@ corpora).  The environment variable LISPLY_INDEX_DISTRIBUTION
 
 A source that cannot be fetched is logged as SOURCE MISSING and
 skipped, and the index is still built from the rest: a partial corpus
-beats none.  (From 2026-08-20 to 2026-09-09 every shipped console image
+beats none.  (From 2026-08-20 to 2026-09-09 every shipped Emacs image
 carried no index at all, because one corpus repository had gone away
 and a failed clone used to skip the whole build -- silently, since the
 build step still exited 0.)  When STRICT is non-nil, or the environment
@@ -842,6 +846,10 @@ Returns hash-table: term -> list of (:snippet S :file F :source SRC :entry E)."
              :key (lambda (f) (length (plist-get f :snippets)))
              :initial-value 0))
 
+(defun lisply-search-available-p ()
+  "Non-nil when there is something to search: an index or a corpus."
+  (and (lisply-search--index-files) t))
+
 (defun lisply-search--index-files ()
   "The index files to load, in order: the baked index (when it exists)
 and then every *.sexp in `lisply-search-corpora-directory', sorted.
@@ -869,12 +877,12 @@ Returns a list of (PATH . MTIME); the list is the cache key."
 
 (defun lisply-search--merge-indexes (loaded)
   "Merge LOADED, a list of (PATH . INDEX) in load order, into one index plist.
-The first entry is the console's baked index when there is one; the
+The first entry is this Emacs's own (baked) index when there is one; the
 rest are corpora from the corpora directory.  A corpus's sources
 replace same-named sources of the baked index (lisply-mcp CORPUS.md,
 section 5); corpora do not override each other.  A corpus identical to
 one already loaded -- the same :corpus and :checksum, as when two
-species aboard carry the same Gendl -- is loaded once: twice, every
+services carry the same library -- is loaded once: twice, every
 hit came back twice (2026-11-14).  The merged plist carries the baked
 index's :config (or the first corpus's), a :corpora list describing
 every file loaded, and :corpus-indexes, the (PATH . INDEX) of each
@@ -1813,11 +1821,14 @@ embeddings companion, is answered lexically."
                                    (lisply-search--to-vector all-sources))))))))))
 
 ;;;; ============================================================
-;;;; HTTP Endpoint (when simple-httpd loaded)
+;;;; HTTP Endpoint (when simple-httpd is loaded)
 ;;;; ============================================================
 
-(require 'simple-httpd nil t)
-(require 'lisply-http-setup nil t)
+;; An index is also built where there is no simple-httpd, and nothing to
+;; serve (an image build): the rest of this file must load without it.
+(eval-and-compile
+  (when (require 'simple-httpd nil t)
+    (require 'lisply-http-setup)))
 
 (defun lisply-search--plist-to-alist (plist)
   "Convert PLIST to alist with string keys for JSON."

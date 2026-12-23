@@ -345,27 +345,6 @@ in the repository when the root is not the repository)."
             (should (equal (plist-get source :sparse) '("sub/a" "sub/b")))))
       (delete-directory root t))))
 
-(ert-deftest lisply-search-shipped-config-is-distributable ()
-  "The shipped config bakes only public sources, and only two: this
-console's own corpus and a Gendl fallback.  Every other project's
-corpus travels with that project (CORPUS.md), so nothing here clones
-a private repository."
-  (let* ((config-file (expand-file-name
-                       "../lisply-search-config.sexp"
-                       (file-name-directory (or (locate-library "lisply-search")
-                                                load-file-name
-                                                buffer-file-name))))
-         (config (plist-get (lisply-search--read-sexp-file config-file) :lisply-search-config))
-         (sources (lisply-search--config-sources config))
-         (names (mapcar (lambda (s) (plist-get s :name)) sources)))
-    (should (cl-every (lambda (s) (eq (plist-get s :distribution) :public)) sources))
-    (should (= (length sources) 2))
-    (should (memq :gendl names))
-    (should (cl-some (lambda (n) (memq n '(:readymax :readymacs))) names))
-    (should (cl-every (lambda (s) (string-match-p "\\`https://\\(gitlab\\.common-lisp\\.net\\|github\\.com\\)/"
-                                                  (plist-get s :repo-url)))
-                      sources))))
-
 ;;;; Corpora (lisply-mcp CORPUS.md)
 
 (ert-deftest lisply-search-corpora-directory-merges-and-overrides ()
@@ -427,8 +406,7 @@ contract CORPUS.md states.  Skipped where node or the script is absent."
   (let* ((node (executable-find "node"))
          (script (cl-find-if #'file-exists-p
                              (delq nil (list (getenv "LISPLY_INDEX_JS")
-                                             "/home/emacs-user/lisply-mcp/scripts/lisply-index.js"
-                                             "/projects/gw/lisply-mcp/scripts/lisply-index.js")))))
+                                             "../lisply-mcp/scripts/lisply-index.js")))))
     (unless (and node script) (ert-skip "no node or no reference indexer"))
     (let* ((root (make-temp-file "lisply-search-fixture" t))
            (out (expand-file-name "out/fixture.sexp" root)))
@@ -469,28 +447,19 @@ contract CORPUS.md states.  Skipped where node or the script is absent."
         (delete-directory root t)))))
 
 (ert-deftest lisply-search-exclude-patterns-drop-minified-and-vendored ()
-  "The shipped config keeps minified assets and vendored static trees
-out of the index, and `**/*.min.css' does not reach an ordinary
-stylesheet."
-  (let* ((config-file (expand-file-name
-                       "../lisply-search-config.sexp"
-                       (file-name-directory (or (locate-library "lisply-search")
-                                                load-file-name
-                                                buffer-file-name))))
-         (config (plist-get (lisply-search--read-sexp-file config-file)
-                            :lisply-search-config))
-         (excludes (lisply-search--config-exclude-paths config)))
-    (should (member "**/*.min.css" excludes))
-    (should (member "**/*.min.js" excludes))
-    (should (member "**/3rdpty/**" excludes))
-    (dolist (path '("/projects/gw/gendl/gwl/static/3rdpty/fa/css/v4-shims.min.css"
-                    "/projects/gw/gendl/gwl/static/3rdpty/x_ite/x_ite.js"
-                    "/projects/gw/demos/gorg/static/js/jquery-1.8.3.min.js"
-                    "/projects/gw/demos/timer/static/plugins/hideseek/demo/index.html"))
+  "Patterns like these keep minified assets and vendored static trees out
+of an index, and `**/*.min.css' does not reach an ordinary stylesheet."
+  (let ((excludes (lisply-search--config-exclude-paths
+                   '(:exclude-paths ("**/elpa/**" "**/*.min.js" "**/*.min.css"
+                                     "**/3rdpty/**" "**/static/plugins/**")))))
+    (dolist (path '("/src/gendl/gwl/static/3rdpty/fa/css/v4-shims.min.css"
+                    "/src/gendl/gwl/static/3rdpty/x_ite/x_ite.js"
+                    "/src/demos/gorg/static/js/jquery-1.8.3.min.js"
+                    "/src/demos/timer/static/plugins/hideseek/demo/index.html"))
       (should (lisply-search--path-excluded-p path excludes)))
-    (dolist (path '("/projects/gw/gendl/gwl/static/gwl/style.css"
-                    "/projects/gw/gendl/gwl/static/gwl/gdlajax.js"
-                    "/projects/gw/demos/demos-common/source/cad-export.lisp"))
+    (dolist (path '("/src/gendl/gwl/static/gwl/style.css"
+                    "/src/gendl/gwl/static/gwl/gdlajax.js"
+                    "/src/demos/demos-common/source/cad-export.lisp"))
       (should-not (lisply-search--path-excluded-p path excludes)))))
 
 ;;;; Semantic and hybrid ranking (CORPUS.md section 7)
@@ -741,8 +710,7 @@ indexer is absent."
   (let* ((node (executable-find "node"))
          (script (cl-find-if #'file-exists-p
                              (delq nil (list (getenv "LISPLY_INDEX_JS")
-                                             "/home/emacs-user/lisply-mcp/scripts/lisply-index.js"
-                                             "/projects/gw/lisply-mcp/scripts/lisply-index.js")))))
+                                             "../lisply-mcp/scripts/lisply-index.js")))))
     (unless (and node script) (ert-skip "no node or no reference indexer"))
     (with-temp-buffer
       (unless (zerop (call-process node nil t nil "-e" "process.exit(typeof require(process.argv[1]).contentDigest === 'function' ? 0 : 1)" script))

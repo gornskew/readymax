@@ -517,26 +517,34 @@ balance.  Return (:file FILE :line LINE) for the line TEXT starts on."
 
 ;;; ---- asking a Gendl room: Glime's message lookup and reference check ----
 
-(defvar lisply-gendl-default-room "bridge"
-  "The Gendl room `lisply-gendl-check' and `lisply-gendl-messages' ask when
-none is named: a room's name among the ship's Lisply backends, or a URL.")
+(defvar lisply-gendl-default-room nil
+  "The Gendl service `lisply-gendl-check' and `lisply-gendl-messages' ask
+when none is named: its URL, or a name `lisply-gendl-rooms-function' knows.")
+
+(defvar lisply-gendl-rooms-function nil
+  "A function of no arguments listing the Lisply backends this Emacs can
+reach, so that they can be named; nil when they are given by URL only.
+Each is a plist with :name, :type (\"common-lisp\" for Gendl), :http-host
+and :http-port.")
 
 (defvar lisply-gendl-timeout 15
   "Seconds a Gendl room is given to answer.
 Kept well under the MCP transport's 30 s eval limit.")
 
-(defvar lisply-gendl-secret-file "/projects/.secrets/lisply-secret"
+(defvar lisply-gendl-secret-file nil
   "File whose first line is the secret a Gendl room wants as X-Lisply-Secret.
 Sent only when the file is there, as the MCP transport sends it; never
-printed or logged.")
+printed or logged.  Nil sends none.")
 
 (defun lisply--gendl-room-url (room)
   "The base URL of ROOM: a URL as given, else the Gendl room of that name
-among the ship's Lisply backends."
+among those `lisply-gendl-rooms-function' lists."
+  (unless room
+    (error "lisply: name a Gendl service, by URL or by setting `lisply-gendl-default-room'"))
   (if (string-match-p "\\`https?://" room)
       (string-trim-right room "/")
-    (let ((svc (and (fboundp 'skewed-get-lisply-backends)
-                    (cl-find room (skewed-get-lisply-backends)
+    (let ((svc (and lisply-gendl-rooms-function
+                    (cl-find room (funcall lisply-gendl-rooms-function)
                              :key (lambda (s) (plist-get s :name)) :test #'equal))))
       (unless (and svc (equal (plist-get svc :type) "common-lisp"))
         (error "lisply: no Gendl room named %s" room))
@@ -544,7 +552,7 @@ among the ship's Lisply backends."
 
 (defun lisply--gendl-secret ()
   "The first line of `lisply-gendl-secret-file', or nil when there is none."
-  (when (file-readable-p lisply-gendl-secret-file)
+  (when (and lisply-gendl-secret-file (file-readable-p lisply-gendl-secret-file))
     (with-temp-buffer
       (insert-file-contents lisply-gendl-secret-file)
       (let ((line (string-trim (buffer-substring-no-properties (point-min) (line-end-position)))))

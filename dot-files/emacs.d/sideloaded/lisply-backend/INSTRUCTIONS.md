@@ -1,4 +1,4 @@
-This server is the ready room: `lisp_eval` evaluates Emacs Lisp in one long-running Emacs daemon that mounts the workspace and that a person may be using at the same time.
+This server is a running GNU Emacs: `lisp_eval` evaluates Emacs Lisp in one long-running Emacs that can reach the workspace and that a person may be using at the same time.
 
 Make it your main tool for workspace files, not only for Lisp. Read, search and edit through its helpers instead of cat, sed -n, grep, sed -i, awk or redirection in a shell:
 - `(lisply-read FILE START END)` and `(lisply-grep "PATTERN" DIR :glob "*.lisp")` to read and search;
@@ -12,4 +12,4 @@ Rules that bite:
 - Only the FIRST top-level form of a payload is evaluated: wrap several in `(progn ...)`.
 - Never call anything that can prompt (`find-file`/`find-file-noselect` on project files, `yes-or-no-p`).
 - Child processes go through `(lisply-shell-bounded CMD SECS)` under 20 s, or `(lisply-shell-async CMD)` then `(lisply-shell-async-result TOKEN)`.
-- Git through Magit plumbing: `(magit-git-output "status" "--short")` with `default-directory` bound to the repo.
+- Git, where Magit is installed, through its plumbing: `(magit-git-output "status" "--short")` with `default-directory` bound to the repo.

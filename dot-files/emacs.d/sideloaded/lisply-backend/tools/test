@@ -1,0 +1,52 @@
+#!/bin/sh
+# Copyright © 2026 Gornskew Enterprises
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.  Distributed WITHOUT
+# ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+# test: byte-compile a copy of the package and run its tests, each file
+# in a batch Emacs with no other configuration.
+#
+#   tools/test
+#
+# EMACS names the Emacs to use, SIMPLE_HTTPD_DIR the directory holding
+# simple-httpd.el when it is not under ~/.emacs.d/elpa/.
+
+set -eu
+
+emacs=${EMACS:-emacs}
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+httpd=${SIMPLE_HTTPD_DIR:-$(ls -d "$HOME"/.emacs.d/elpa/simple-httpd-* 2>/dev/null | grep -v signed | tail -1 || true)}
+[ -f "$httpd/simple-httpd.el" ] || {
+    echo "test: simple-httpd.el was not found; set SIMPLE_HTTPD_DIR" >&2; exit 2; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp "$repo"/*.el "$repo"/*.md "$tmp"
+mkdir "$tmp/test"; cp "$repo"/test/*.el "$tmp/test"
+HOME=$tmp/home; export HOME; mkdir "$HOME"
+unset GENDL_LISPLY_SECRET GENDL_LISPLY_SECRET_FILE
+# The search tests compare with lisply-mcp's indexer, where there is one.
+if [ -z "${LISPLY_INDEX_JS:-}" ] && [ -f "$repo/../lisply-mcp/scripts/lisply-index.js" ]; then
+    LISPLY_INDEX_JS=$repo/../lisply-mcp/scripts/lisply-index.js; export LISPLY_INDEX_JS
+fi
+cd "$tmp"
+
+echo "== byte-compile"
+"$emacs" -Q --batch -L "$httpd" -L . -f batch-byte-compile ./*.el
+
+status=0
+echo "== lisply-search.el alone, without simple-httpd"
+"$emacs" -Q --batch -L . -l lisply-search --eval "(when (featurep 'simple-httpd) (error \"simple-httpd was found\"))" \
+    || status=1
+
+for t in test/*-test.el; do
+    echo "== $t"
+    "$emacs" -Q --batch -L "$httpd" -L . -l "$t" -f ert-run-tests-batch-and-exit \
+        >"$tmp/log" 2>&1 || { status=1; cat "$tmp/log"; }
+    grep -E '^Ran |^ *SKIPPED|unexpected' "$tmp/log" || true
+done
+exit $status

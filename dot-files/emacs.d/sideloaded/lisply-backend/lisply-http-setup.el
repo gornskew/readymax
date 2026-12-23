@@ -1,4 +1,4 @@
-;;; lisply-http-setup.el --- HTTP server setup for MCP protocol
+;;; lisply-http-setup.el --- The HTTP side of the Lisply backend  -*- lexical-binding: t; -*-
 
 ;; Copyright © 2026 Gornskew Enterprises
 ;;
@@ -7,6 +7,13 @@
 ;; published by the Free Software Foundation, either version 3 of the
 ;; License, or (at your option) any later version.  Distributed WITHOUT
 ;; ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+;;; Commentary:
+
+;; Settings, request and response plumbing, and starting and stopping the
+;; server.  What it answers is in lisply-backend.el.
+
+;;; Code:
 
 (require 'cl-lib)
 (require 'json)
@@ -100,20 +107,8 @@
          (emacs-lisply-log "Error parsing JSON body: %s" err)
          nil)))))
 
-;;(defun emacs-lisply-send-response (data &optional content-type)
-;;  "Send a response with DATA and optional CONTENT-TYPE.
-;;DATA can be a string, in which case it will be sent as-is,
-;;or an object which will be JSON-encoded."
-;;  (let ((content-type (or content-type "application/json")))
-;;    (httpd-send-header content-type 200
-;;                        '("Access-Control-Allow-Origin" . "*"))
-;;    (princ
-;;     (if t ;;(stringp data)
-;;         data
-;;       (json-encode data)))))
-
-(defun emacs-lisply-send-response (data &optional content-type)
-  "Send a response with DATA and optional CONTENT-TYPE.
+(defun emacs-lisply-send-response (data &optional _content-type)
+  "Send DATA as the response.
 DATA can be a string, in which case it will be sent as-is,
 or an object which will be JSON-encoded."
   (insert
@@ -123,10 +118,12 @@ or an object which will be JSON-encoded."
 
 
 
-;;;###autoload
+;; Not autoloaded: `lisply-enable-host-server', which warns first and
+;; keeps to this machine, is the command to offer a person.
 (defun emacs-lisply-start-server ()
-  "Start the Emacs Lisply server."
+  "Start the Emacs Lisply server on `httpd-host' and `emacs-lisply-port'."
   (interactive)
+  (require 'lisply-backend)             ; what the server answers
   (httpd-stop)
   (setq httpd-port emacs-lisply-port)
   (httpd-start)

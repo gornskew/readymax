@@ -1,17 +1,17 @@
-# Ready Room primer: Emacs first
+# Primer: Emacs first
 
 Read this before your first edit.  It is short on purpose; the longer
-references (`get_docs(id="claude-md")`, `get_docs(id="main-claude-md")`)
-are for when something here does not cover your case.
+reference (`get_docs(id="claude-md")`, and any other document
+`get_docs_list()` names) is for when something here does not cover your
+case.
 
 ## What you are connected to
 
-`lisp_eval` evaluates Emacs Lisp in one long-running Emacs daemon, the
-ready room.  A person may be working in that same Emacs while you are,
-and the daemon serves every agent's tool calls on a single thread.  The
-ready room mounts the workspace (in a standard Basilisk rig,
-`/projects`), so it can read and edit every file you are likely to
-work on.
+`lisp_eval` evaluates Emacs Lisp in one long-running Emacs daemon.  A
+person may be working in that same Emacs while you are, and the daemon
+serves every agent's tool calls on a single thread.  It can read and
+edit any file its user can, so usually every file you are likely to work
+on.
 
 **Use it as your main tool for workspace files, not only for Lisp.**
 Read, search and edit them through the helpers below rather than
@@ -73,15 +73,16 @@ take a BUFFER: `lisply-insert-slot-spec`, `lisply-kill-named-slot`,
 author a whole new Lisp file from s-expression data, use
 `lisply-write-sexp-file`.
 
-To ask a Gendl room about Gendl source (Glime's knowledge, without
-SLIME): `(lisply-gendl-check FILE)` returns, by line and column, every
-`(the ...)` or `(the-child ...)` in FILE whose first message the object
-as written and its mixins do not answer, as that room's image knows
-them -- hints, since a slot trickling down from a parent is not seen
-from a definition; `(lisply-gendl-messages TYPE CHAIN)` lists what an
-object answers, with category, defining class and documentation.  Both
-ask the bridge unless given a ROOM (a room name or URL), and need a
-Gendl image that carries the `gendl_check` and `gendl_messages` tools.
+To check Gendl source against a running Gendl service (Glime's
+knowledge, without SLIME): `(lisply-gendl-check FILE)` returns, by line
+and column, every `(the ...)` or `(the-child ...)` in FILE whose first
+message the object as written and its mixins do not answer, as that
+service's image knows them -- hints, since a slot trickling down from a
+parent is not seen from a definition; `(lisply-gendl-messages TYPE
+CHAIN)` lists what an object answers, with category, defining class and
+documentation.  Both ask the service `lisply-gendl-default-room` names
+unless given another (a URL, or a name this Emacs has been told of), and
+need a Gendl that carries the `gendl_check` and `gendl_messages` tools.
 
 ## Rules that bite
 
@@ -106,25 +107,26 @@ Gendl image that carries the `gendl_check` and `gendl_messages` tools.
    past the match (`replace-match` does).
 5. **Explicit buffers.** You share the current buffer with the person.
    Never rely on it: `(with-current-buffer BUF (save-excursion ...))`.
-6. **Never call the ready room's own HTTP port from inside an eval**
+6. **Never call this Emacs's own HTTP port from inside an eval**
    (curl to `localhost:7080`): the request waits on the loop it is
    blocking.
 
 ## Git
 
-Use Magit's plumbing from elisp rather than a shell, so nothing is
-quoted twice:
+Where Magit is installed, use its plumbing from elisp rather than a
+shell, so nothing is quoted twice:
 
 ```elisp
 (progn
   (require 'magit)
-  (let ((default-directory "/projects/some-repo/"))
+  (let ((default-directory "/path/to/some-repo/"))
     (list (magit-git-output "status" "--short")
           (magit-git-output "log" "--oneline" "-5"))))
 ```
 
 For a commit, write the message to a file with `write-region` and run
-`(magit-git-output "commit" "-F" FILE)`.
+`(magit-git-output "commit" "-F" FILE)`.  Without Magit, run git
+through `lisply-shell-bounded`.
 
 ## When no helper fits
 
@@ -132,7 +134,7 @@ Edit in a temp buffer and write the file back, but only when no buffer
 visits it:
 
 ```elisp
-(let ((f "/projects/some-repo/notes.txt"))
+(let ((f "/path/to/some-repo/notes.txt"))
   (if (find-buffer-visiting f)
       "a buffer visits it: edit in that buffer and save-buffer instead"
     (with-temp-buffer
@@ -141,14 +143,14 @@ visits it:
       (write-region nil nil f nil 'silent))))
 ```
 
-For structural Lisp edits inside a form, paredit and `kill-sexp` work
+For structural Lisp edits inside a form, `kill-sexp` and paredit work
 in that temp buffer as they do interactively; check balance with
 `(lisply-check-parens F)` afterwards.  The claude-md reference covers
 paredit in depth.
 
-## If the ready room stops answering
+## If Emacs stops answering
 
 `ping_lisp` timing out with everything else means the daemon is
 blocked: a prompt, a stuck child process, or a loop.  You cannot fix
-that from `lisp_eval`.  Tell the person; the recovery runbook is in
-the main-claude-md reference ("Keeping the daemon answering").
+that from `lisp_eval`.  Tell the person: answering the prompt, or
+`C-g`, may free it, and restarting Emacs will.

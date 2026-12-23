@@ -22,14 +22,28 @@ They are bounded, check Lisp balance, and edit through a buffer the
 user has open rather than underneath it.  Why it matters: a file
 changed underneath one of the daemon's buffers makes Emacs prompt, and
 a prompt stops every MCP call.  The short guide is
-`get_docs(id="primer")` (source:
-`dot-files/emacs.d/sideloaded/lisply-backend/PRIMER.md`); the editing
-reference behind it is `get_docs(id="claude-md")` (source:
-`dot-files/emacs.d/sideloaded/lisply-backend/CLAUDE.md`).  Where this
-file disagrees with the primer, the primer is current.  The helpers
-live in `lisply-file-tools.el` beside the other lisply-backend sources,
-with ERT tests in `lisply-file-tools-test.el`; a new helper goes there,
-with a test, and into `lisply-help-groups`.
+`get_docs(id="primer")`; the editing reference behind it is
+`get_docs(id="claude-md")`.  Where this file disagrees with the primer,
+the primer is current.
+
+The helpers and both guides come from the **lisply-backend** package, a
+repository of its own (`/projects/gw/lisply-backend`,
+github.com/genworks/lisply-backend).
+`dot-files/emacs.d/sideloaded/lisply-backend/` is an exact copy: never
+edit it here.  Edit the package's repository -- a new helper goes into
+its `lisply-file-tools.el`, with a test, and into `lisply-help-groups`
+-- commit there, then bring the copy up to date in this repository and
+in Readymacs:
+
+```bash
+/projects/gw/lisply-backend/tools/vendor /projects/gs/readymax/dot-files/emacs.d/sideloaded/lisply-backend
+/projects/gw/lisply-backend/tools/vendor /projects/gw/readymacs/dot-files/emacs.d/sideloaded/lisply-backend
+```
+
+What is particular to Readymax stays out of the package:
+`dot-files/emacs.d/etc/lisply-config.el` holds the settings, and
+`etc/lisply/` the pages added to the end of the package's guides and the
+search configuration (tests in `etc/lisply-config-test.el`).
 
 ## The downstream fork: every edit here has a Readymacs analog
 

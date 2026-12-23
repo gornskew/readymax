@@ -58,6 +58,7 @@ dot-files/emacs.d/.dap-breakpoints
 dot-files/emacs.d/.lsp-session*
 dot-files/emacs.d/abbrev_defs
 dot-files/emacs.d/custom.el
+dot-files/emacs.d/etc/lisply/lisply-search-index.sexp
 dot-files/emacs.d/ielm-history.eld
 dot-files/emacs.d/network-security.data
 dot-files/emacs.d/org-clock-save.el

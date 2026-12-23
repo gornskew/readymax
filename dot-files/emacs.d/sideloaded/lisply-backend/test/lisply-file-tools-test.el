@@ -299,12 +299,15 @@
                             (cadr (should-error (lisply-gendl-messages "box" nil "http://room.test")))))))
 
 (ert-deftest lisply-file-tools-gendl-room-by-name ()
-  (cl-letf (((symbol-function 'skewed-get-lisply-backends)
-             (lambda () '((:name "ready-room" :type "emacs-lisp" :http-host "ready-room" :http-port 7080)
-                          (:name "bridge" :type "common-lisp" :http-host "bridge" :http-port 9080)))))
+  (let ((lisply-gendl-rooms-function
+         (lambda () '((:name "ready-room" :type "emacs-lisp" :http-host "ready-room" :http-port 7080)
+                      (:name "bridge" :type "common-lisp" :http-host "bridge" :http-port 9080)))))
     (should (equal (lisply--gendl-room-url "bridge") "http://bridge:9080"))
     (should-error (lisply--gendl-room-url "ready-room"))
-    (should-error (lisply--gendl-room-url "no-such-room"))))
+    (should-error (lisply--gendl-room-url "no-such-room")))
+  (let ((lisply-gendl-rooms-function nil))
+    (should-error (lisply--gendl-room-url "bridge"))
+    (should-error (lisply--gendl-room-url nil))))
 
 (ert-deftest lisply-file-tools-gendl-secret-file ()
   (let ((lisply-gendl-secret-file (make-temp-file "lisply-secret-" nil nil "  s3cret \nsecond line\n")))
@@ -312,6 +315,8 @@
         (should (equal (lisply--gendl-secret) "s3cret"))
       (delete-file lisply-gendl-secret-file)))
   (let ((lisply-gendl-secret-file "/nonexistent/lisply-secret"))
+    (should-not (lisply--gendl-secret)))
+  (let ((lisply-gendl-secret-file nil))
     (should-not (lisply--gendl-secret))))
 
 (provide 'lisply-file-tools-test)

@@ -1,0 +1,68 @@
+#!/bin/sh
+# Copyright © 2026 Gornskew Enterprises
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.  Distributed WITHOUT
+# ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+# vendor: carry an exact copy of this repository in another one.
+#
+#   tools/vendor DIRECTORY           copy the committed files (HEAD)
+#   tools/vendor --check DIRECTORY   does the copy match its commit?
+#
+# The commit is written to DIRECTORY.version, beside the copy, so that
+# the copy itself holds nothing but this repository's files.
+
+set -eu
+
+usage() { sed -n '10,17s/^# \{0,1\}//p' "$0"; exit 2; }
+
+check=false
+[ "${1:-}" = "--check" ] && { check=true; shift; }
+[ $# -eq 1 ] || usage
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+dest=${1%/}
+version=$dest.version
+
+export_commit() {               # COMMIT DIRECTORY
+    mkdir -p "$2"
+    git -C "$repo" archive --format=tar "$1" | tar -xf - -C "$2"
+}
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if $check; then
+    [ -f "$version" ] || { echo "vendor: there is no $version" >&2; exit 1; }
+    commit=$(sed -n 's/^commit //p' "$version")
+    export_commit "$commit" "$tmp/want"
+    if diff -r "$tmp/want" "$dest" >"$tmp/diff"; then
+        echo "$dest is lisply-backend $commit"
+        head=$(git -C "$repo" rev-parse HEAD)
+        [ "$head" = "$commit" ] || echo "the repository has moved on to $head"
+    else
+        echo "$dest differs from lisply-backend $commit:" >&2
+        cat "$tmp/diff" >&2
+        exit 1
+    fi
+else
+    # Only ever replace a copy this script made, or make a new one.
+    if [ -e "$dest" ] && [ ! -f "$version" ]; then
+        echo "vendor: $dest exists and $version does not; move it away first" >&2
+        exit 1
+    fi
+    commit=$(git -C "$repo" rev-parse HEAD)
+    export_commit "$commit" "$tmp/new"
+    rm -rf "$dest"
+    mkdir -p "$(dirname "$dest")"
+    cp -R "$tmp/new" "$dest"
+    {
+        echo "An exact copy of https://github.com/genworks/lisply-backend"
+        echo "Do not edit it here: edit that repository, then run its tools/vendor."
+        echo "commit $commit"
+    } >"$version"
+    echo "$dest is now lisply-backend $commit"
+fi

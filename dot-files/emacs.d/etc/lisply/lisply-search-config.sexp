@@ -9,12 +9,13 @@
 ;; ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
 
 ;;;
-;;; Consumed by lisply-search.el (`lisply-search-services-path').
+;;; Read by lisply-search.el, in the lisply-backend package
+;;; (`lisply-search-services-path', set in ../lisply-config.el).
 ;;;
 ;;; This lived inside the stack's services.sexp until 2026-08-15, purely
 ;;; because that file was the only single-source-of-truth around.  It never
 ;;; belonged there: nothing in the stack generator ever read it, and its
-;;; only consumer has always been lisply-search.el, which ships here.
+;;; only consumer has always been lisply-search.el.
 ;;; Renamed 2026-09-09 together with the tool (skewed_search ->
 ;;; lisply_search); the old file name and top-level key stopped being read
 ;;; on 2026-09-10.
@@ -60,8 +61,7 @@
 ;;; training material are mount corpora the ship builds itself.
 
 (:lisply-search-config
- (:index-path "~/.emacs.d/sideloaded/lisply-backend/lisply-search-index.sexp"
-  :preextract-snippets t
+ (:preextract-snippets t
   :preextract-max-lines 24
   :preextract-max-chars 1200
   :sources ((:name "gendl"

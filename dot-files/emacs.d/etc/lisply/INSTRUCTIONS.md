@@ -1,0 +1,1 @@
+This Emacs is the ready room (Readymax). In a container, the workspace is mounted at `/projects`. `get_docs(id="main-claude-md")` is the guide to this room, its neighbours, and what to do when the daemon stops answering.

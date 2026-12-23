@@ -1,180 +1,181 @@
-# The Captain's Hatch — the Emacs Lisply backend
+<!--
+Copyright © 2026 Gornskew Enterprises
 
-This pouch holds the ready room's own **Lisply backend**: the hatch
-through which the Captain (the long-running Emacs daemon that keeps
-the room) answers callers who speak the Lisply dialect. Open the
-hatch and any caller may hand the Captain an incantation in his own
-rune arrangement (Emacs Lisp), have it worked, and read back what
-came of it. The **Protocol Officer** (the
-[Lisply-MCP](https://github.com/genworks/lisply-mcp)
-middleware) stands at this hatch and speaks MCP — the
-Muster-and-Conduct Protocol, in which he musters each arriving cyborg
-and conducts it to the crew member it came to see — on the far side;
-this pouch is the near side, the room's own dialect.
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.  Distributed WITHOUT
+ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+-->
 
-The dialect itself is small: HTTP, the Hatch-To-hatch Transfer
-Protocol, a plain hail from one hatch to another, carrying JSON. Any
-resident who answers the same dialect — the First Officer and the
-Ship's Engineer in the Gendl rooms do — gets the same Officer and the
-same reception. What a compliant hatch must answer is written in the
-Officer's own scroll,
-[BACKEND-REQS.md](https://github.com/genworks/lisply-mcp/blob/devo/BACKEND-REQS.md).
+# lisply-backend: let AI agents work in your running Emacs
 
-## What the hatch answers
+This Emacs package lets an AI agent evaluate Emacs Lisp in the Emacs you
+are using. The agent sees the same files, buffers and agenda as you do.
+The package also gives it bounded helpers for reading, searching and
+editing files, and short guides that tell it how to behave in an Emacs it
+shares with a person.
 
-The Captain listens on hatch 7080 inside the room (hatch 7081 on the
-dock when the lifepod is set down with `docker/run`; see below). The
-paths, all under the `/lisply/` prefix:
+## Safety first
 
-| path | what it does |
-|------|--------------|
-| `/lisply/ping-lisp` | is anyone home — answers `pong` |
-| `/lisply/lisp-eval` | POST an incantation; the Captain works it and answers with the result and whatever it printed |
-| `/lisply/tools/list` | the tools the Officer will grant a cyborg: `ping_lisp`, `lisp_eval`, and `lisply_search` (the chart locker, when a corpus is aboard) |
-| `/lisply/lisply-search` | POST a query against the chart locker — the pre-packed search index (see the Readymax README, *The Chart Locker*) |
-| `/lisply/docs/list`, `/lisply/docs/<id>` | the ship's education packets, served on demand (`claude-md` is this backend's own; `main-claude-md` the repository's) |
-| `/lisply/specs` | what this hatch supports, for the Officer's briefing |
-| `/lisply/resources/list`, `/lisply/prompts/list` | on the books, empty for now |
+**Whoever can reach the port can run any code in your Emacs, with your
+privileges.** That is what the package is for, and nothing in it limits
+what the code may do. So:
 
-The prefix and the two main path names are settings
-(`emacs-lisply-endpoint-prefix`, `emacs-lisply-ping-endpoint`,
-`emacs-lisply-eval-endpoint`) so a hatch can be renamed to match an
-Officer configured differently; leave them alone unless you have.
+- `M-x lisply-enable-host-server` listens on `127.0.0.1` only, after a
+  warning. Keep it there.
+- Other programs on the same machine can reach that port too. To admit
+  only those that know a secret, see [A shared secret](#a-shared-secret).
+- To limit what an agent can touch, run Emacs in a container or on a
+  machine of its own, holding only what the agent may touch.
 
-## Hailing the hatch yourself
+## Lisply, and the middleware
 
-The Officer is the usual caller, but the hatch answers a plain hail
-from anyone aboard. From a shell inside the room:
+The package answers **Lisply**, a small protocol of HTTP and JSON for
+evaluating code in a running Lisp and asking what else it offers. The
+protocol is [described
+here](https://github.com/genworks/lisply-mcp/blob/devo/BACKEND-REQS.md).
+Emacs is one of the Lisps that answer it;
+[Gendl](https://gitlab.common-lisp.net/gendl/gendl), in Common Lisp, is
+another.
 
-```bash
-# is anyone home
-curl http://localhost:7080/lisply/ping-lisp
+AI agents speak [MCP](https://modelcontextprotocol.org) instead, so a
+middleware normally stands between the agent and Emacs.
+[lisply-mcp](https://github.com/genworks/lisply-mcp) is the default one.
+It is written in JavaScript, but nothing here depends on that: you are
+free to replace it with another in the language of your choice. The
+protocol description covers what a middleware does as well.
 
-# an incantation
-curl -X POST http://localhost:7080/lisply/lisp-eval \
-  -H "Content-Type: application/json" \
-  -d '{"code": "(+ 1 2 3)"}'
+## Installing
 
-# one that also prints
-curl -X POST http://localhost:7080/lisply/lisp-eval \
-  -H "Content-Type: application/json" \
-  -d '{"code": "(progn (princ \"a message\") (* 6 7))"}'
-```
-
-From the dock, with the lifepod set down, hail hatch 7081 instead.
-Never hail the room's own hatch from *inside* an incantation the
-Captain is working: he is waiting on you, and you on him.
-
-## What comes back
-
-Every answer is JSON. A worked incantation answers
-
-```json
-{"success": true, "result": "6", "stdout": ""}
-```
-
-and one that failed answers
-
-```json
-{"success": false, "error": "the message"}
-```
-
-Results are what `format "%s"` makes of them: strings keep their
-text, lists their printed form, `t` and `nil` are themselves. There
-is no debugger on this hatch — Emacs Lisp has nothing like the Common
-Lisp restarts a Gendl room can offer — so an error is the whole story.
-
-## Where the hatch stands, posting by posting
-
-- **Aboard ship** (`./basilisk up` in a Basilisk clone): nothing to
-  do. The room comes up with the hatch open on the ship's lines and
-  the Officer at his post, and `./basilisk up` writes the client
-  registries that tell an arriving cyborg where he stands.
-
-- **In the lifepod** (`docker/run` from a clone of these scrolls):
-  the same, freestanding — the hatch is open inside the pod and
-  reachable from the dock on hatch 7081 (`-p` chooses another). The
-  Officer is not in the pod; point one at the dock's hatch:
-
-  ```bash
-  node /path/to/lisply-mcp/scripts/mcp-wrapper.js \
-    --server-name readymax --backend-host 127.0.0.1 --http-host-port 7081
-  ```
-
-- **In the space suit** (`./setup`, the Readymax scrolls worn by a
-  Captain living on your own machine): the hatch is **sealed by
-  default**, and for good reason. Read
-  [docs/HOST_EMACS_MCP.md](../../../../docs/HOST_EMACS_MCP.md)
-  before opening it: on your own machine an open hatch grants
-  arbitrary code execution with your user's rights, and nothing
-  sandboxes it. `M-x lisply-enable-host-server` opens it for one
-  session after a warning you must answer; `./setup --with-mcp`
-  makes the opening standing. Either way it binds to loopback only
-  (`lisply-host-server-bind-address`).
-
-> **Warning:** wherever the hatch stands, `lisp_eval` is arbitrary
-> code execution by design. In the room that is the point — the room
-> is the sandbox, and nothing valuable is stowed aboard unless you
-> mount it. On a host it is your machine.
-
-**A password on the hatch.** When the ship keeps a passphrase
-(aboard a Basilisk ship: `.secrets/lisply-secret` in the galaxy's
-projects directory), every path but `ping-lisp` answers only a caller
-who carries it in the `X-Lisply-Secret` header, and 403 to any other;
-the Officer carries it for every cyborg he admits (`--admin-secret-file`
-and `--admin-secret-header X-Lisply-Secret`). The Captain reads it from
-`emacs-lisply-secret`, else `GENDL_LISPLY_SECRET`, else the first line
-of the file named by `GENDL_LISPLY_SECRET_FILE` -- the names the Gendl
-rooms read, so the ship tells every room once -- and hears a changed
-passphrase at the next knock. A named file he cannot read keeps the
-hatch shut. With none of them set the hatch stands open, as before.
-
-Loading the hatch by hand, in any Emacs with `simple-httpd`
-installed (`M-x package-install RET simple-httpd RET`):
+You need Emacs 29.1 or later. The one dependency is `simple-httpd` 1.8 or
+later, from NonGNU ELPA or MELPA. This package is not in the package archives yet, so
+install it from its repository:
 
 ```elisp
-(add-to-list 'load-path "/path/to/lisply-backend/source/")
-(load "http-setup")
-(load "endpoints")
-(emacs-lisply-start-server)   ; opens `httpd-host':`emacs-lisply-port' (7080)
+(package-install 'simple-httpd)
+(package-vc-install "https://github.com/genworks/lisply-backend")
 ```
 
-`emacs-lisply-stop-server` closes it; `emacs-lisply-server-status`
-says which. In Readymax none of this is typed: `etc/lisply-config.el`
-wraps it behind `lisply-enable-host-server` and the warning.
+or from a clone:
 
-## The scrolls in this pouch
+```elisp
+(add-to-list 'load-path "/path/to/lisply-backend/")
+(require 'lisply-backend)
+```
 
-- `source/http-setup.el` — the hatch itself: the listener, the
-  request and answer plumbing
-- `source/endpoints.el` — every path above, and the pre-eval lint
-  that refuses an unbounded child process (see `CLAUDE.md`, *the
-  guard*)
-- `source/lisply-shell-guard.el` — that guard, and
-  `lisply-shell-bounded` / `lisply-shell-async`, the approved ways
-  to run a child from an incantation
-- `source/lisply-search.el`, `lisply-search-config.sexp` — the chart
-  locker: the index, and the list of what a casting packs into it
-- `source/lisply-file-tools.el` — the cyborg's hands for any scroll:
-  read, search, exact-text and whole-form edits, all bounded and
-  balance-checked, and `lisply-help`, which lists every helper aboard;
-  its tests are `source/lisply-file-tools-test.el`
-- `source/lisply-secret.el` — the password on the hatch
-  (`X-Lisply-Secret`); its tests are `source/lisply-secret-test.el`
-- `source/lisply-edit-helpers.el`, `source/lisply-sexp-write.el` —
-  finer helpers for GDL `define-object` sections, and for writing a
-  whole Lisp scroll from s-expression data
-- `PRIMER.md` — the short guide a cyborg reads first
-  (`get_docs(id="primer")`); `INSTRUCTIONS.md` — its digest, handed
-  to every arriving cyborg at the greeting (`/lisply/instructions`)
-- `CLAUDE.md` — the education packet a cyborg is handed: how to read
-  and edit scrolls safely in a room it shares with a biological, the
-  shared-buffer footgun, paredit, the guard, and the search tool's
-  parameters
+Then `M-x lisply-enable-host-server`. It listens on port 7080
+(`emacs-lisply-port`). `M-x emacs-lisply-stop-server` stops it, and
+`M-x emacs-lisply-server-status` says whether it is running.
+
+To connect an agent with lisply-mcp (this needs Node.js; the last command
+is Claude Code's, and other MCP clients take the same `node ...`):
+
+```bash
+git clone https://github.com/genworks/lisply-mcp
+(cd lisply-mcp/scripts && npm ci --omit=dev)
+claude mcp add emacs -- node "$PWD/lisply-mcp/scripts/mcp-wrapper.js" \
+  --server-name emacs --backend-host 127.0.0.1 --http-host-port 7080
+```
+
+[Readymax](https://github.com/gornskew/readymax) and
+[Readymacs](https://github.com/genworks/readymacs) are complete Emacs
+setups that carry this package, ready to run in a container.
+
+## What it answers
+
+| Path | What it does |
+|------|--------------|
+| `/lisply/ping-lisp` | answers `pong` |
+| `/lisply/lisp-eval` | evaluates the first form in the posted `code`, and answers with the result and what it printed |
+| `/lisply/tools/list` | lists the tools: `ping_lisp`, `lisp_eval`, and `lisply_search` when something is indexed |
+| `/lisply/instructions` | the text every agent is given as it connects |
+| `/lisply/docs/list`, `/lisply/docs/<id>` | the guides |
+| `/lisply/lisply-search` | searches the index |
+| `/lisply/specs`, `/lisply/resources/list`, `/lisply/prompts/list` | the address of this backend; two empty lists |
+
+You can try it without any agent:
+
+```bash
+curl http://127.0.0.1:7080/lisply/ping-lisp
+curl http://127.0.0.1:7080/lisply/lisp-eval \
+  -H "Content-Type: application/json" -d '{"code": "(+ 1 2 3)"}'
+```
+
+The second answers `{"success":true,"result":"6","stdout":""}`. A form
+that fails answers `"success":null` and an `error`.
+
+Emacs does one thing at a time, so a form that waits, prompts or loops
+stops Emacs for you and for every agent. Payloads that start a child
+process without a time limit are refused for that reason, and the guides
+explain the rest.
+
+## The guides
+
+- [INSTRUCTIONS.md](INSTRUCTIONS.md) is handed to every agent as it
+  connects.
+- [PRIMER.md](PRIMER.md), served as `primer`, is the short guide to read
+  before the first edit.
+- [CLAUDE.md](CLAUDE.md), served as `claude-md`, is the reference behind
+  it.
+
+They are plain text about Emacs, meant for any agent. In Emacs,
+`(lisply-help)` lists the helpers they describe.
+
+## A shared secret
+
+When a secret is set, every path except `ping-lisp` answers only a request
+that carries it in the `X-Lisply-Secret` header, and 403 to any other. The
+first of these that is set is used:
+
+1. the variable `emacs-lisply-secret`;
+2. the environment variable `GENDL_LISPLY_SECRET`;
+3. the first line of the file named by `GENDL_LISPLY_SECRET_FILE`.
+
+(Gendl reads the same two environment variables.) A changed secret takes
+effect at the next request. If the file is named but cannot be read, every
+request is refused. lisply-mcp sends the secret when started with
+`--admin-secret-file FILE --admin-secret-header X-Lisply-Secret`.
+
+## Search
+
+Search is optional, and the agent is not told of it until something is
+indexed. To index some source trees, name them in
+`~/.emacs.d/lisply/lisply-search-config.sexp`:
+
+```elisp
+(:lisply-search-config
+ (:sources ((:name "my-library"
+             :entries ((:root "~/src/my-library" :repo "my-library"))))))
+```
+
+and evaluate `(lisply-search-build-index)`. Ready-made corpora can be put
+in a directory named by the environment variable `LISPLY_SEARCH_CORPORA`;
+their format is lisply-mcp's
+[CORPUS.md](https://github.com/genworks/lisply-mcp/blob/devo/CORPUS.md).
+
+## Carrying this package in an Emacs distribution
+
+Carry an exact copy, and keep your own additions outside it:
+
+- `tools/vendor DIRECTORY` copies the committed files of this repository
+  into DIRECTORY, and writes the commit to `DIRECTORY.version` beside it.
+  `tools/vendor --check DIRECTORY` says whether the copy still matches.
+- To add a page of your own to a guide, set `emacs-lisply-docs` and
+  `emacs-lisply-instructions`. Each document is a list of files, joined
+  in order.
+- `lisply-search-services-path`, `lisply-search-index-path`,
+  `lisply-search-source-directory`, `lisply-gendl-rooms-function`,
+  `lisply-gendl-default-room` and `lisply-gendl-secret-file` hold what
+  depends on where things are.
+
+## Tests
+
+`tools/test` byte-compiles a copy of the package and runs every test in a
+batch Emacs with no other configuration. It needs `simple-httpd`; name its
+directory in `SIMPLE_HTTPD_DIR` if it is not under `~/.emacs.d/elpa/`.
 
 ## License
 
-AGPL-3.0-or-later, © 2026 Gornskew Enterprises — the same terms as
-the Readymax repository this pouch belongs to, compatible with GNU
-Emacs's own GPL-3.0. The AGPL adds one thing to the GPL: a
-modification used over a network must be offered to those it serves.
+AGPL-3.0-or-later; see [LICENSE](LICENSE). Each file names its copyright
+holder.
