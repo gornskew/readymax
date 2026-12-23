@@ -33,6 +33,7 @@ HTTP_PORT="${HTTP_PORT:-7080}"              # Internal container port
 if [ -z "${HTTP_HOST_PORT}" ]; then
     HTTP_HOST_PORT=$((HTTP_PORT + 1))         # External host port (offset to avoid conflicts)
 fi
+HTTP_HOST_ADDRESS="${HTTP_HOST_ADDRESS:-127.0.0.1}"  # This machine only: the port runs any code sent to it
 START_HTTP="${START_HTTP:-true}"
 START_SWANK="${START_SWANK:-false}"
 SWANK_PORT="${SWANK_PORT:-4200}"
@@ -58,6 +59,10 @@ while [[ $# -gt 0 ]]; do
       HTTP_HOST_PORT="$2"
       shift 2
       ;;
+    --http-host-address)
+      HTTP_HOST_ADDRESS="$2"
+      shift 2
+      ;;
     --network)
       DOCKER_NETWORK="emacs-gendl-network"
       RUN_MODE="detached"
@@ -78,8 +83,10 @@ while [[ $# -gt 0 ]]; do
       echo "  -t, --tag TAG               Image tag to run (default: dev)"
       echo "  -n, --name NAME             Container name (default: readymax)"
       echo "  --http-port PORT            Internal HTTP port (default: 7080)"
-      echo "  --http-host-port PORT       Host HTTP port (default: 7080)"
+      echo "  --http-host-port PORT       Host HTTP port (default: HTTP port + 1); ADDRESS:PORT sets both"
       echo "  -p, --port PORT             Alias for --http-host-port"
+      echo "  --http-host-address ADDR    Host address to listen on (default: 127.0.0.1, this machine only)"
+      echo "                              0.0.0.0 lets other machines in: see the warning below"
       echo "  --network                   Join emacs-gendl-network and run detached"
       echo "  --network-name NAME         Join specified network and run detached"
       echo "  -d, --detached              Run in detached mode"
@@ -88,6 +95,7 @@ while [[ $# -gt 0 ]]; do
       echo "Environment variables (override defaults):"
       echo "  HTTP_PORT                   Internal container port (default: 7080)"
       echo "  HTTP_HOST_PORT              External host port (default: HTTP_PORT + 1)"
+      echo "  HTTP_HOST_ADDRESS           Host address to listen on (default: 127.0.0.1)"
       echo "  START_HTTP                  Start HTTP service (default: true)"
       echo "  START_SWANK                 Start SWANK service (default: false)"
       echo "  IMAGE_TAG                   Docker image tag (default: auto-detected from git branch)"
@@ -99,6 +107,10 @@ while [[ $# -gt 0 ]]; do
       echo "  - Use HTTP_PORT + 1 as default host port to avoid conflicts"
       echo "  - Compatible with lisply-mcp port handling"
       echo ""
+      echo "WARNING: whoever can reach the HTTP port can run any code in the container,"
+      echo "with ~/projects mounted and writable.  Open it to other machines only on a"
+      echo "network where that is acceptable."
+      echo ""
       exit 0
       ;;
     *)
@@ -107,6 +119,14 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# ADDRESS:PORT, as docker's own -p takes it, sets both.
+case "$HTTP_HOST_PORT" in
+  *:*)
+    HTTP_HOST_ADDRESS="${HTTP_HOST_PORT%:*}"
+    HTTP_HOST_PORT="${HTTP_HOST_PORT##*:}"
+    ;;
+esac
 
 # Stop and remove existing container if it exists
 if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
@@ -118,7 +138,11 @@ fi
 echo "Starting Readymax container..."
 echo "  Image: gornskew/readymax:${IMAGE_TAG}"
 echo "  Container name: ${CONTAINER_NAME}"
-echo "  HTTP API: localhost:${HTTP_HOST_PORT} -> container:${HTTP_PORT}"
+echo "  HTTP API: ${HTTP_HOST_ADDRESS}:${HTTP_HOST_PORT} -> container:${HTTP_PORT}"
+case "$HTTP_HOST_ADDRESS" in
+  127.*|localhost|'[::1]') ;;
+  *) echo "  WARNING: other machines may reach this port, and run any code in the container" ;;
+esac
 echo "  HTTP Service: ${START_HTTP}"
 echo "  SWANK Service: ${START_SWANK}"
 echo "  Run mode: ${RUN_MODE}"
@@ -175,12 +199,12 @@ fi
 ENV_OPTIONS="-e HTTP_PORT=${HTTP_PORT} -e HTTP_HOST_PORT=${HTTP_HOST_PORT} -e START_HTTP=${START_HTTP} -e START_SWANK=${START_SWANK} -e SWANK_PORT=${SWANK_PORT}"
 
 # Run the container with proper port mapping
-echo "  Command: docker run ${RUN_OPTIONS} --name ${CONTAINER_NAME} -p ${HTTP_HOST_PORT}:${HTTP_PORT} ${ENV_OPTIONS} ${NETWORK_OPTIONS} ${MOUNT_OPTIONS} gornskew/readymax:${IMAGE_TAG}"
+echo "  Command: docker run ${RUN_OPTIONS} --name ${CONTAINER_NAME} -p ${HTTP_HOST_ADDRESS}:${HTTP_HOST_PORT}:${HTTP_PORT} ${ENV_OPTIONS} ${NETWORK_OPTIONS} ${MOUNT_OPTIONS} gornskew/readymax:${IMAGE_TAG}"
 echo ""
 
 docker run ${RUN_OPTIONS} \
     --name ${CONTAINER_NAME} \
-    -p ${HTTP_HOST_PORT}:${HTTP_PORT} \
+    -p ${HTTP_HOST_ADDRESS}:${HTTP_HOST_PORT}:${HTTP_PORT} \
     ${ENV_OPTIONS} \
     ${NETWORK_OPTIONS} \
     ${MOUNT_OPTIONS} \

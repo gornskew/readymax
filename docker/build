@@ -547,6 +547,6 @@ echo "════════════════════════�
 echo ""
 echo "Examples:"
 echo "  docker pull ${IMAGE_NAME}:${branch}          # default: non-GUI + snapshotting"
-echo "  docker run -i -p 7081:7080 -p 6942:6942 ${IMAGE_NAME}:${branch}"
+echo "  docker run -i -p 127.0.0.1:7081:7080 -p 127.0.0.1:6942:6942 ${IMAGE_NAME}:${branch}"
 echo "  docker pull ${IMAGE_NAME}:${branch}-full     # GUI + AI TUIs baked in"
 echo ""

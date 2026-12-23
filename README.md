@@ -43,11 +43,11 @@ You need Git and Docker (on a Mac, Docker Desktop).
 ```bash
 git clone https://github.com/gornskew/readymax
 cd readymax
-docker/run -d -p 127.0.0.1:7081
+docker/run -d
 docker exec -it readymax emacsclient -t
 ```
 
-That starts a container named `readymax` and opens its Emacs in your
+This starts a container named `readymax` and opens its Emacs in your
 terminal. If you have a `~/projects/` directory it is mounted, writable,
 at `/projects`. `C-c a d` opens Daily Focus, an org-mode agenda, and
 offers starter files the first time. `docker stop readymax` ends it.
@@ -84,9 +84,10 @@ a time limit on child processes, because one that hangs stops Emacs for
 everybody.
 
 **`lisp_eval` runs any code it is sent.** In the container, that code can
-reach whatever you mounted, `~/projects/` included. The `127.0.0.1` above
-keeps the port on your own machine; plain `docker/run` publishes it on
-every network interface, with no password.
+reach whatever you mounted, `~/projects/` included, and no password is
+asked. So `docker/run` opens the port, 7081, to your own machine only.
+`--http-host-address 0.0.0.0` opens it to other machines: do that only on
+a network where everybody may run code in the container.
 
 ## Lisply: the protocol underneath
 
