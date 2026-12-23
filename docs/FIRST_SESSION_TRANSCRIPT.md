@@ -180,4 +180,4 @@ list.
   dock was never touched.
 
 Try it yourself: any craft that speaks MCP will do. See the README's
-Quickest Start for the two-minute raising.
+"Try it" for the two-minute raising.
