@@ -70,7 +70,7 @@ SNIPPETS is a list of (PATH TEXT); terms are extracted from TEXT."
   "Run BODY with INDEX installed as the live cache."
   (declare (indent 1))
   `(let* ((lisply-search-index-path "mock-index")
-          ;; No corpora directory: in a ready room /lisply/corpora is
+          ;; No corpora directory: in some containers /lisply/corpora is
           ;; real, its files change the cache key, and the real index
           ;; would replace the mock one.
           (lisply-search-corpora-directory nil)

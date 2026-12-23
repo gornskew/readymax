@@ -9,8 +9,8 @@
 ;; ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
 
 
-;; Author: Dave Cooper / Claude (Anthropic)
-;; Maintainer: dave@genworks.com
+;; Author: David John Cooper <david.cooper@genworks.com>
+;; Assisted-by: Claude (Anthropic)
 ;; Keywords: lisp, tools, editing
 
 ;;; Commentary:
